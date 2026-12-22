@@ -49,8 +49,7 @@ mod tests {
         let envelope = b"envelope de teste".to_vec();
         let framed = frame_for_local_socket(envelope.clone()).unwrap();
 
-        let (extracted, remaining) =
-            extract_frame_from_local_socket_buffer(framed).unwrap();
+        let (extracted, remaining) = extract_frame_from_local_socket_buffer(framed).unwrap();
 
         assert_eq!(extracted, Some(envelope));
         assert!(remaining.is_empty());
@@ -62,8 +61,7 @@ mod tests {
         framed.truncate(framed.len() - 1);
         let original = framed.clone();
 
-        let (extracted, remaining) =
-            extract_frame_from_local_socket_buffer(framed).unwrap();
+        let (extracted, remaining) = extract_frame_from_local_socket_buffer(framed).unwrap();
 
         assert_eq!(extracted, None);
         assert_eq!(remaining, original);

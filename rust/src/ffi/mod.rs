@@ -30,8 +30,7 @@ pub use self::core::Core;
 pub use error::FfiError;
 pub use types::{
     ContactDto, DeliveryStateDto, DiscoveryBeaconsDto, FileOfferDto, IncomingMessageDto,
-    IncomingResultDto,
-    MessageDirectionDto, MessageDto, MessageEventDto, MessageEventKind, SafetyNumberDto, SealedMessageDto, SendFileStartedDto,
-    SessionStateEventDto, SessionStateKind, SessionStatusDto, SignalingTopicsDto, TransferEventDto,
-    TransferEventKind, TransferProgressDto,
+    IncomingResultDto, MessageDirectionDto, MessageDto, MessageEventDto, MessageEventKind,
+    SafetyNumberDto, SealedMessageDto, SendFileStartedDto, SessionStateEventDto, SessionStateKind,
+    SessionStatusDto, SignalingTopicsDto, TransferEventDto, TransferEventKind, TransferProgressDto,
 };

@@ -179,7 +179,10 @@ pub fn parse_reaction_metadata(body: &str) -> Option<(String, String)> {
 }
 
 /// Extrai metadados estruturados (global_id, reply_to_id, view_once) do payload JSON da mensagem.
-fn parse_body_metadata(conn: &rusqlite::Connection, body: &str) -> (Option<String>, Option<i64>, bool) {
+fn parse_body_metadata(
+    conn: &rusqlite::Connection,
+    body: &str,
+) -> (Option<String>, Option<i64>, bool) {
     let trimmed = body.trim_start();
     if !trimmed.starts_with('{') {
         return (None, None, false);
@@ -413,7 +416,11 @@ fn insert_with_options_internal(
                 .query_row(
                     "SELECT id FROM messages
                      WHERE global_id = ?1 AND contact_device_id = ?2 AND direction = ?3",
-                    rusqlite::params![gid, contact_device_id.as_slice(), Direction::Incoming as i64],
+                    rusqlite::params![
+                        gid,
+                        contact_device_id.as_slice(),
+                        Direction::Incoming as i64
+                    ],
                     |row| row.get(0),
                 )
                 .optional()
@@ -464,23 +471,24 @@ fn insert_with_options_internal(
         let (read_at, expires_at) = match direction {
             Direction::Outgoing => {
                 // Mensagem de saída: conta a partir da criação
-                (Some(created_at_unix_secs), created_at_unix_secs.saturating_add(effective_ttl))
+                (
+                    Some(created_at_unix_secs),
+                    created_at_unix_secs.saturating_add(effective_ttl),
+                )
             }
             Direction::Incoming => {
                 // Mensagem de entrada: aguarda leitura (com teto máximo se não lida)
-                (None, created_at_unix_secs.saturating_add(UNREAD_EXPIRATION_CEILING_SECS))
+                (
+                    None,
+                    created_at_unix_secs.saturating_add(UNREAD_EXPIRATION_CEILING_SECS),
+                )
             }
         };
 
         conn.execute(
             "INSERT INTO ephemeral_message_keys (message_id, key, read_at, expires_at)
              VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![
-                message_id,
-                k_msg.as_bytes().as_slice(),
-                read_at,
-                expires_at,
-            ],
+            rusqlite::params![message_id, k_msg.as_bytes().as_slice(), read_at, expires_at,],
         )
         .map_err(|_| Error::Store)?;
 
@@ -601,7 +609,11 @@ pub fn contacts_of(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<(i64,
     let mut out = Vec::with_capacity(ids.len());
     for &id in ids {
         let contact: Option<Vec<u8>> = conn
-            .query_row("SELECT contact_device_id FROM messages WHERE id = ?1", [id], |row| row.get(0))
+            .query_row(
+                "SELECT contact_device_id FROM messages WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(|_| Error::Store)?;
         if let Some(contact) = contact.and_then(|c| <[u8; 16]>::try_from(c.as_slice()).ok()) {
@@ -613,8 +625,12 @@ pub fn contacts_of(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<(i64,
 
 /// Quando a próxima chave efêmera vence, para quem dorme até lá.
 pub fn next_ephemeral_expiry(conn: &rusqlite::Connection) -> Result<Option<i64>> {
-    conn.query_row("SELECT MIN(expires_at) FROM ephemeral_message_keys", [], |row| row.get(0))
-        .map_err(|_| Error::Store)
+    conn.query_row(
+        "SELECT MIN(expires_at) FROM ephemeral_message_keys",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|_| Error::Store)
 }
 
 /// Marca uma mensagem de saída como entregue ao transporte.
@@ -659,12 +675,22 @@ fn transition(
 /// Tira a mensagem da fila de pendentes quando seus bytes cifrados saem para
 /// o transporte.
 pub fn mark_sending(conn: &rusqlite::Connection, message_id: i64) -> Result<bool> {
-    transition(conn, message_id, DeliveryState::Pending, DeliveryState::Sending)
+    transition(
+        conn,
+        message_id,
+        DeliveryState::Pending,
+        DeliveryState::Sending,
+    )
 }
 
 /// Devolve à fila uma mensagem que não chegou a sair.
 pub fn requeue(conn: &rusqlite::Connection, message_id: i64) -> Result<bool> {
-    transition(conn, message_id, DeliveryState::Sending, DeliveryState::Pending)
+    transition(
+        conn,
+        message_id,
+        DeliveryState::Sending,
+        DeliveryState::Pending,
+    )
 }
 
 /// Marca como `Unknown` todo texto deixado em `Sending`. Usada na abertura e em
@@ -713,7 +739,12 @@ pub fn mark_sending_unknown_for_contact(
 /// (e o `global_id` dentro do corpo) é a mesma, então o par deduplica se a
 /// primeira cópia tinha chegado.
 pub fn resend_unknown(conn: &rusqlite::Connection, message_id: i64) -> Result<bool> {
-    transition(conn, message_id, DeliveryState::Unknown, DeliveryState::Pending)
+    transition(
+        conn,
+        message_id,
+        DeliveryState::Unknown,
+        DeliveryState::Pending,
+    )
 }
 
 /// Devolve à fila os `Sending` de um contato: o reset de uma sessão
@@ -742,16 +773,17 @@ pub fn requeue_sending_for_contact(
 /// entra porque é um `Pending` com bytes já cifrados; sem ele a falha de uma
 /// linha em voo seria ignorada em silêncio.
 pub fn mark_failed(conn: &rusqlite::Connection, message_id: i64) -> Result<bool> {
-    let changed = conn.execute(
-        "UPDATE messages SET delivery_state = ?1 WHERE id = ?2 AND delivery_state IN (?3, ?4)",
-        rusqlite::params![
-            DeliveryState::Failed as i64,
-            message_id,
-            DeliveryState::Pending as i64,
-            DeliveryState::Sending as i64
-        ],
-    )
-    .map_err(|_| Error::Store)?;
+    let changed = conn
+        .execute(
+            "UPDATE messages SET delivery_state = ?1 WHERE id = ?2 AND delivery_state IN (?3, ?4)",
+            rusqlite::params![
+                DeliveryState::Failed as i64,
+                message_id,
+                DeliveryState::Pending as i64,
+                DeliveryState::Sending as i64
+            ],
+        )
+        .map_err(|_| Error::Store)?;
     Ok(changed > 0)
 }
 
@@ -786,7 +818,11 @@ pub fn outgoing_id_by_file_id(
 ) -> Result<Option<i64>> {
     conn.query_row(
         "SELECT id FROM messages WHERE file_id = ?1 AND contact_device_id = ?2 AND direction = ?3",
-        rusqlite::params![file_id.as_slice(), contact_device_id.as_slice(), Direction::Outgoing as i64],
+        rusqlite::params![
+            file_id.as_slice(),
+            contact_device_id.as_slice(),
+            Direction::Outgoing as i64
+        ],
         |row| row.get(0),
     )
     .optional()
@@ -865,7 +901,8 @@ where
         packet_type,
         delivery_state,
         file_id_raw,
-    }) = row else {
+    }) = row
+    else {
         return Ok(None);
     };
 
@@ -1140,7 +1177,9 @@ pub fn parse_receipt_target_id(body: &[u8]) -> Option<String> {
     if let Ok(text) = std::str::from_utf8(body) {
         let text = text.trim();
         if text.starts_with('{') {
-            if let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(text) {
+            if let Ok(serde_json::Value::Object(map)) =
+                serde_json::from_str::<serde_json::Value>(text)
+            {
                 if let Some(target) = map.get("targetId").or_else(|| map.get("id")) {
                     match target {
                         serde_json::Value::String(s) => return Some(s.clone()),
@@ -1170,7 +1209,9 @@ pub fn list_for_contact_paginated(
 /// Uma mensagem pelo `id`, na mesma forma da lista. `None` quando ela não
 /// existe mais ou quando é um comando de reação, que a lista também esconde.
 pub fn get_by_id(conn: &rusqlite::Connection, message_id: i64) -> Result<Option<StoredMessage>> {
-    Ok(load_messages(conn, None, Some(message_id), None, Some(1))?.into_iter().next())
+    Ok(load_messages(conn, None, Some(message_id), None, Some(1))?
+        .into_iter()
+        .next())
 }
 
 /// Leitura única compartilhada por [`list_for_contact_paginated`] e
@@ -1254,13 +1295,16 @@ fn load_messages(
             1 => Direction::Incoming,
             _ => return Err(Error::Store),
         };
-        let packet_type =
-            PacketType::from_u8(packet_type_raw as u8).map_err(|_| Error::Store)?;
-        let delivery_state =
-            DeliveryState::from_i64(delivery_state_raw)?;
+        let packet_type = PacketType::from_u8(packet_type_raw as u8).map_err(|_| Error::Store)?;
+        let delivery_state = DeliveryState::from_i64(delivery_state_raw)?;
         let is_ephemeral = is_ephemeral != 0;
 
-        let body = decode_ephemeral_body(raw_body, is_ephemeral, body_cipher_version, ek_key.as_deref())?;
+        let body = decode_ephemeral_body(
+            raw_body,
+            is_ephemeral,
+            body_cipher_version,
+            ek_key.as_deref(),
+        )?;
         let reactions = match reactions_concat {
             Some(s) if !s.is_empty() => s.split('\u{001f}').map(|e| e.to_string()).collect(),
             _ => Vec::new(),
@@ -1418,13 +1462,16 @@ fn list_pending_limited(
             1 => Direction::Incoming,
             _ => return Err(Error::Store),
         };
-        let packet_type =
-            PacketType::from_u8(packet_type as u8).map_err(|_| Error::Store)?;
-        let delivery_state =
-            DeliveryState::from_i64(delivery_state)?;
+        let packet_type = PacketType::from_u8(packet_type as u8).map_err(|_| Error::Store)?;
+        let delivery_state = DeliveryState::from_i64(delivery_state)?;
         let is_ephemeral = is_ephemeral != 0;
 
-        let body = decode_ephemeral_body(raw_body, is_ephemeral, body_cipher_version, ek_key.as_deref())?;
+        let body = decode_ephemeral_body(
+            raw_body,
+            is_ephemeral,
+            body_cipher_version,
+            ek_key.as_deref(),
+        )?;
 
         messages.push(StoredMessage {
             id,
@@ -1580,8 +1627,6 @@ fn decode_ephemeral_body(
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1624,11 +1669,17 @@ mod tests {
 
         assert!(!mark_rejected_by_file_id(&conn, &file_id, &[13u8; 16]).unwrap());
         assert!(!mark_rejected_by_file_id(&conn, &[8u8; 16], &contact).unwrap());
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].delivery_state, DeliveryState::Pending);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].delivery_state,
+            DeliveryState::Pending
+        );
 
         mark_sent(&conn, id).unwrap();
         assert!(mark_rejected_by_file_id(&conn, &file_id, &contact).unwrap());
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].delivery_state, DeliveryState::Rejected);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].delivery_state,
+            DeliveryState::Rejected
+        );
 
         // Recusa repetida ou envio já recusado não muda de novo.
         assert!(!mark_rejected_by_file_id(&conn, &file_id, &contact).unwrap());
@@ -1645,12 +1696,18 @@ mod tests {
 
         assert!(!mark_failed_by_file_id(&conn, &file_id, &[16u8; 16]).unwrap());
         assert!(mark_failed_by_file_id(&conn, &file_id, &contact).unwrap());
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].delivery_state, DeliveryState::Failed);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].delivery_state,
+            DeliveryState::Failed
+        );
         // Repetir (reset refeito depois de uma falha no meio) não muda nada.
         assert!(!mark_failed_by_file_id(&conn, &file_id, &contact).unwrap());
 
         // `Pending` e `Sending` também são envios ainda não terminados.
-        for (n, advance) in [(1u8, mark_sending as fn(&_, i64) -> _), (2, |_, _| Ok(true))] {
+        for (n, advance) in [
+            (1u8, mark_sending as fn(&_, i64) -> _),
+            (2, |_, _| Ok(true)),
+        ] {
             let fid = [30 + n; 16];
             let m = insert_pending(&conn, &contact, PacketType::AudioChunk, "v.opus", 2).unwrap();
             set_file_id(&conn, m, &fid).unwrap();
@@ -1688,7 +1745,10 @@ mod tests {
         assert!(!mark_expired_by_file_id(&conn, &file_id, &[16u8; 16]).unwrap());
         mark_sent(&conn, id).unwrap();
         assert!(mark_expired_by_file_id(&conn, &file_id, &contact).unwrap());
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].delivery_state, DeliveryState::Expired);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].delivery_state,
+            DeliveryState::Expired
+        );
         // Uma recusa tardia não reescreve o estado final.
         assert!(!mark_rejected_by_file_id(&conn, &file_id, &contact).unwrap());
 
@@ -1754,7 +1814,12 @@ mod tests {
         mark_sending(&conn, mine).unwrap();
         mark_sending(&conn, theirs).unwrap();
 
-        assert_eq!(mark_sending_unknown_for_contact(&conn, &contact).unwrap().len(), 1);
+        assert_eq!(
+            mark_sending_unknown_for_contact(&conn, &contact)
+                .unwrap()
+                .len(),
+            1
+        );
         let state = |id: &[u8; 16], row| {
             list_for_contact(&conn, id)
                 .unwrap()
@@ -1851,7 +1916,10 @@ mod tests {
 
         mark_sent(&conn, id).unwrap();
 
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].delivery_state, DeliveryState::Sent);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].delivery_state,
+            DeliveryState::Sent
+        );
     }
 
     #[test]
@@ -1910,8 +1978,12 @@ mod tests {
         assert_eq!(requeue_sending_for_contact(&conn, &a).unwrap().len(), 1);
 
         let state = |id: i64| -> i64 {
-            conn.query_row("SELECT delivery_state FROM messages WHERE id = ?1", [id], |r| r.get(0))
-                .unwrap()
+            conn.query_row(
+                "SELECT delivery_state FROM messages WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
         };
         assert_eq!(state(text_a), DeliveryState::Pending as i64);
         assert_eq!(state(file_a), DeliveryState::Pending as i64);
@@ -1928,7 +2000,10 @@ mod tests {
 
         mark_sending(&conn, id).unwrap();
 
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].delivery_state, DeliveryState::Sent);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].delivery_state,
+            DeliveryState::Sent
+        );
     }
 
     #[test]
@@ -1981,9 +2056,11 @@ mod tests {
         let contact = [41u8; 16];
         let conn = conn_with_contact(contact);
         let texto = insert_pending(&conn, &contact, PacketType::MsgText, "oi", 0).unwrap();
-        let arquivo = insert_pending(&conn, &contact, PacketType::FileMetadata, "a.bin", 1).unwrap();
+        let arquivo =
+            insert_pending(&conn, &contact, PacketType::FileMetadata, "a.bin", 1).unwrap();
         let audio = insert_pending(&conn, &contact, PacketType::AudioChunk, "ab", 2).unwrap();
-        let concluido = insert_pending(&conn, &contact, PacketType::FileMetadata, "b.bin", 3).unwrap();
+        let concluido =
+            insert_pending(&conn, &contact, PacketType::FileMetadata, "b.bin", 3).unwrap();
         mark_sent(&conn, concluido).unwrap();
         insert_incoming(&conn, &contact, PacketType::FileMetadata, "c.bin", 4).unwrap();
 
@@ -2010,7 +2087,8 @@ mod tests {
     fn fail_pending_transfers_spares_sends_that_can_still_resume() {
         let contact = [42u8; 16];
         let conn = conn_with_contact(contact);
-        let resumable = insert_pending(&conn, &contact, PacketType::FileMetadata, "a.bin", 1).unwrap();
+        let resumable =
+            insert_pending(&conn, &contact, PacketType::FileMetadata, "a.bin", 1).unwrap();
         let orphan = insert_pending(&conn, &contact, PacketType::FileMetadata, "b.bin", 2).unwrap();
         set_file_id(&conn, resumable, &[1u8; 16]).unwrap();
         set_file_id(&conn, orphan, &[2u8; 16]).unwrap();
@@ -2023,7 +2101,14 @@ mod tests {
 
         assert_eq!(fail_pending_transfers(&conn).unwrap().len(), 1);
 
-        let state = |id: i64| list_for_contact(&conn, &contact).unwrap().into_iter().find(|m| m.id == id).unwrap().delivery_state;
+        let state = |id: i64| {
+            list_for_contact(&conn, &contact)
+                .unwrap()
+                .into_iter()
+                .find(|m| m.id == id)
+                .unwrap()
+                .delivery_state
+        };
         assert_eq!(state(resumable), DeliveryState::Pending);
         assert_eq!(state(orphan), DeliveryState::Failed);
     }
@@ -2035,14 +2120,23 @@ mod tests {
         let file_id = [3u8; 16];
         let id = insert_pending(&conn, &contact, PacketType::FileMetadata, "a.bin", 1).unwrap();
         set_file_id(&conn, id, &file_id).unwrap();
-        assert_eq!(outgoing_id_by_file_id(&conn, &file_id, &contact).unwrap(), Some(id));
-        assert_eq!(outgoing_id_by_file_id(&conn, &file_id, &[44u8; 16]).unwrap(), None);
+        assert_eq!(
+            outgoing_id_by_file_id(&conn, &file_id, &contact).unwrap(),
+            Some(id)
+        );
+        assert_eq!(
+            outgoing_id_by_file_id(&conn, &file_id, &[44u8; 16]).unwrap(),
+            None
+        );
 
         assert!(!reopen_failed_by_file_id(&conn, &file_id, &contact).unwrap());
         mark_failed(&conn, id).unwrap();
         assert!(!reopen_failed_by_file_id(&conn, &file_id, &[44u8; 16]).unwrap());
         assert!(reopen_failed_by_file_id(&conn, &file_id, &contact).unwrap());
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].delivery_state, DeliveryState::Pending);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].delivery_state,
+            DeliveryState::Pending
+        );
 
         mark_sent(&conn, id).unwrap();
         mark_rejected_by_file_id(&conn, &file_id, &contact).unwrap();
@@ -2106,7 +2200,14 @@ mod tests {
         // Ativa TTL de 60 segundos
         crate::store::contacts::set_ephemeral_ttl(&conn, &contact, 60).unwrap();
 
-        let id = insert_incoming(&conn, &contact, PacketType::MsgText, "segredo efêmero", 1000).unwrap();
+        let id = insert_incoming(
+            &conn,
+            &contact,
+            PacketType::MsgText,
+            "segredo efêmero",
+            1000,
+        )
+        .unwrap();
 
         // Antes da leitura: mensagem pode ser lida (com teto padrão de não lida)
         let listed = list_for_contact(&conn, &contact).unwrap();
@@ -2118,7 +2219,10 @@ mod tests {
         mark_message_read(&conn, id, 1010).unwrap();
 
         // No tempo 1060: ainda não expirou
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].body, "segredo efêmero");
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].body,
+            "segredo efêmero"
+        );
 
         // No tempo 1071: expira e é varrida
         let swept = sweep_expired_ephemeral_messages(&conn, 1071).unwrap();
@@ -2130,7 +2234,9 @@ mod tests {
 
         // Verifica que o corpo bruto no banco é hex cifrado, não plaintext
         let raw_body: String = conn
-            .query_row("SELECT body FROM messages WHERE id = ?1", [id], |r| r.get(0))
+            .query_row("SELECT body FROM messages WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_ne!(raw_body, "segredo efêmero");
         assert!(hex::decode(&raw_body).is_ok());
@@ -2146,11 +2252,17 @@ mod tests {
 
         // 6 dias depois: ainda viva
         sweep_expired_ephemeral_messages(&conn, 1000 + 6 * 86400).unwrap();
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].body, "nunca aberta");
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].body,
+            "nunca aberta"
+        );
 
         // 8 dias depois (acima do teto de 7 dias): deve ser destruída
         sweep_expired_ephemeral_messages(&conn, 1000 + 8 * 86400).unwrap();
-        assert_eq!(list_for_contact(&conn, &contact).unwrap()[0].body, EXPIRED_BODY_PLACEHOLDER);
+        assert_eq!(
+            list_for_contact(&conn, &contact).unwrap()[0].body,
+            EXPIRED_BODY_PLACEHOLDER
+        );
     }
 
     #[test]
@@ -2158,7 +2270,14 @@ mod tests {
         let contact = [16u8; 16];
         let conn = conn_with_contact(contact);
 
-        let id1 = insert_pending(&conn, &contact, PacketType::MsgText, "primeira mensagem", 1000).unwrap();
+        let id1 = insert_pending(
+            &conn,
+            &contact,
+            PacketType::MsgText,
+            "primeira mensagem",
+            1000,
+        )
+        .unwrap();
         let id2 = insert_pending_opts(
             &conn,
             &contact,
@@ -2187,7 +2306,14 @@ mod tests {
         let contact = [17u8; 16];
         let conn = conn_with_contact(contact);
 
-        let id = insert_incoming(&conn, &contact, PacketType::MsgText, "mensagem com reações", 1000).unwrap();
+        let id = insert_incoming(
+            &conn,
+            &contact,
+            PacketType::MsgText,
+            "mensagem com reações",
+            1000,
+        )
+        .unwrap();
 
         // Adiciona reação
         add_reaction(&conn, id, &contact, "❤️", 1001).unwrap();
@@ -2232,7 +2358,8 @@ mod tests {
     }
 
     fn count_rows(conn: &rusqlite::Connection) -> i64 {
-        conn.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap()
+        conn.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))
+            .unwrap()
     }
 
     #[test]
@@ -2259,7 +2386,9 @@ mod tests {
 
         assert_eq!(first, second);
         let keys: i64 = conn
-            .query_row("SELECT COUNT(*) FROM ephemeral_message_keys", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM ephemeral_message_keys", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(keys, 1);
     }
@@ -2321,7 +2450,11 @@ mod tests {
         update_ratchet_counter(&conn, again, 9).unwrap();
 
         let counter: i64 = conn
-            .query_row("SELECT ratchet_counter FROM messages WHERE id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT ratchet_counter FROM messages WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(counter, 7);
     }
@@ -2351,7 +2484,8 @@ mod tests {
         let contact = [20u8; 16];
         let conn = conn_with_contact(contact);
 
-        let json_body = r#"{"v":1,"type":"text","id":"uuid-deliv-123","text":"mensagem para recibo"}"#;
+        let json_body =
+            r#"{"v":1,"type":"text","id":"uuid-deliv-123","text":"mensagem para recibo"}"#;
         let id = insert_pending(&conn, &contact, PacketType::MsgText, json_body, 1000).unwrap();
         update_ratchet_counter(&conn, id, 42).unwrap();
 
@@ -2381,13 +2515,19 @@ mod tests {
     #[test]
     fn parse_receipt_target_id_handles_json_and_plain_text() {
         let json_payload = br#"{"v":1,"type":"receipt","targetId":"uuid-target-777"}"#;
-        assert_eq!(parse_receipt_target_id(json_payload), Some("uuid-target-777".to_string()));
+        assert_eq!(
+            parse_receipt_target_id(json_payload),
+            Some("uuid-target-777".to_string())
+        );
 
         let json_num = br#"{"targetId":88}"#;
         assert_eq!(parse_receipt_target_id(json_num), Some("88".to_string()));
 
         let plain = b"direct-id-999";
-        assert_eq!(parse_receipt_target_id(plain), Some("direct-id-999".to_string()));
+        assert_eq!(
+            parse_receipt_target_id(plain),
+            Some("direct-id-999".to_string())
+        );
     }
 
     #[test]
@@ -2424,7 +2564,8 @@ mod tests {
             "INSERT INTO ephemeral_message_keys (message_id, key, read_at, expires_at)
              VALUES (?1, ?2, NULL, 5000)",
             rusqlite::params![msg_id, k_msg.as_bytes().as_slice()],
-        ).unwrap();
+        )
+        .unwrap();
 
         // Executa a migration 10 (que adiciona body_cipher_version DEFAULT 1)
         crate::store::schema::migrate(&conn).unwrap();
@@ -2459,7 +2600,8 @@ mod tests {
             "INSERT INTO ephemeral_message_keys (message_id, key, read_at, expires_at)
              VALUES (?1, ?2, NULL, 5000)",
             rusqlite::params![msg_id, k_msg.as_bytes().as_slice()],
-        ).unwrap();
+        )
+        .unwrap();
 
         // Tentar listar deve retornar erro explícito UnsupportedVersion(9), nunca texto corrompido
         let res = list_for_contact(&conn, &contact);
@@ -2490,7 +2632,8 @@ mod tests {
             "INSERT INTO ephemeral_message_keys (message_id, key, read_at, expires_at)
              VALUES (?1, ?2, NULL, 5000)",
             rusqlite::params![msg_id, k_msg.as_bytes().as_slice()],
-        ).unwrap();
+        )
+        .unwrap();
 
         set_suite_retired(1, true);
 
@@ -2506,7 +2649,14 @@ mod tests {
         let conn = conn_with_contact(contact);
         crate::store::contacts::set_ephemeral_ttl(&conn, &contact, 60).unwrap();
         let file_id = [77u8; 16];
-        let msg_id = insert_pending(&conn, &contact, PacketType::AudioChunk, &hex::encode(file_id), 1000).unwrap();
+        let msg_id = insert_pending(
+            &conn,
+            &contact,
+            PacketType::AudioChunk,
+            &hex::encode(file_id),
+            1000,
+        )
+        .unwrap();
         set_file_id(&conn, msg_id, &file_id).unwrap();
         crate::store::transfers::insert(
             &conn,
@@ -2526,11 +2676,16 @@ mod tests {
         let cancelled = cancel_queued_transfer_if(&conn, msg_id, |_| true).unwrap();
         assert_eq!(cancelled, Some((file_id, contact)));
         assert!(get_by_id(&conn, msg_id).unwrap().is_none());
-        assert!(crate::store::transfers::find(&conn, &file_id).unwrap().is_none());
+        assert!(crate::store::transfers::find(&conn, &file_id)
+            .unwrap()
+            .is_none());
         assert_eq!(next_ephemeral_expiry(&conn).unwrap(), None);
 
         // Segunda chamada é idempotente.
-        assert_eq!(cancel_queued_transfer_if(&conn, msg_id, |_| true).unwrap(), None);
+        assert_eq!(
+            cancel_queued_transfer_if(&conn, msg_id, |_| true).unwrap(),
+            None
+        );
     }
 
     #[test]
@@ -2540,12 +2695,16 @@ mod tests {
 
         // 1. Texto comum nunca é cancelado por aqui.
         let text_id = insert_pending(&conn, &contact, PacketType::MsgText, "oi", 1000).unwrap();
-        assert_eq!(cancel_queued_transfer_if(&conn, text_id, |_| true).unwrap(), None);
+        assert_eq!(
+            cancel_queued_transfer_if(&conn, text_id, |_| true).unwrap(),
+            None
+        );
         assert!(get_by_id(&conn, text_id).unwrap().is_some());
 
         // 2. Transferência já oferecida (offered = true) não é cancelada.
         let offered_fid = [1u8; 16];
-        let offered_msg = insert_pending(&conn, &contact, PacketType::FileMetadata, "a.bin", 1001).unwrap();
+        let offered_msg =
+            insert_pending(&conn, &contact, PacketType::FileMetadata, "a.bin", 1001).unwrap();
         set_file_id(&conn, offered_msg, &offered_fid).unwrap();
         crate::store::transfers::insert(
             &conn,
@@ -2559,13 +2718,22 @@ mod tests {
             true,
         )
         .unwrap();
-        assert!(!get_by_id(&conn, offered_msg).unwrap().unwrap().can_cancel_queued);
-        assert_eq!(cancel_queued_transfer_if(&conn, offered_msg, |_| true).unwrap(), None);
+        assert!(
+            !get_by_id(&conn, offered_msg)
+                .unwrap()
+                .unwrap()
+                .can_cancel_queued
+        );
+        assert_eq!(
+            cancel_queued_transfer_if(&conn, offered_msg, |_| true).unwrap(),
+            None
+        );
         assert!(get_by_id(&conn, offered_msg).unwrap().is_some());
 
         // 3. Transferência não-ociosa (is_idle == false) não é cancelada.
         let busy_fid = [2u8; 16];
-        let busy_msg = insert_pending(&conn, &contact, PacketType::FileMetadata, "b.bin", 1002).unwrap();
+        let busy_msg =
+            insert_pending(&conn, &contact, PacketType::FileMetadata, "b.bin", 1002).unwrap();
         set_file_id(&conn, busy_msg, &busy_fid).unwrap();
         crate::store::transfers::insert(
             &conn,
@@ -2579,8 +2747,10 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!(cancel_queued_transfer_if(&conn, busy_msg, |_| false).unwrap(), None);
+        assert_eq!(
+            cancel_queued_transfer_if(&conn, busy_msg, |_| false).unwrap(),
+            None
+        );
         assert!(get_by_id(&conn, busy_msg).unwrap().is_some());
     }
 }
-

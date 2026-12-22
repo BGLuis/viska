@@ -37,6 +37,9 @@ mod tests {
         let distinct: HashSet<u64> = (0..50)
             .map(|_| sample_jitter_delay_ms().expect("amostragem de jitter falhou"))
             .collect();
-        assert!(distinct.len() > 1, "amostrador de jitter gerou valor constante");
+        assert!(
+            distinct.len() > 1,
+            "amostrador de jitter gerou valor constante"
+        );
     }
 }

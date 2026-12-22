@@ -239,7 +239,10 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(kind, 0, "transferência pré-Fase-5 deveria ganhar kind=File por default");
+        assert_eq!(
+            kind, 0,
+            "transferência pré-Fase-5 deveria ganhar kind=File por default"
+        );
     }
 
     #[test]
@@ -298,7 +301,8 @@ mod tests {
         for migration in &MIGRATIONS[..pin_migration] {
             conn.execute_batch(migration).unwrap();
         }
-        conn.pragma_update(None, "user_version", pin_migration as i64).unwrap();
+        conn.pragma_update(None, "user_version", pin_migration as i64)
+            .unwrap();
         conn.execute(
             "INSERT INTO decoy_vault_config (id, is_enabled, duress_pin, action_mode)
              VALUES (0, 1, '1234', 1)",
@@ -331,7 +335,11 @@ mod tests {
         conn.execute(
             "INSERT INTO contacts (device_id, signing_pubkey, dh_pubkey, paired_at, nickname)
              VALUES (?1, ?2, ?3, 1000, 'Legacy')",
-            rusqlite::params![[7u8; 16].as_slice(), [1u8; 32].as_slice(), [2u8; 32].as_slice()],
+            rusqlite::params![
+                [7u8; 16].as_slice(),
+                [1u8; 32].as_slice(),
+                [2u8; 32].as_slice()
+            ],
         )
         .unwrap();
 
@@ -354,4 +362,3 @@ mod tests {
         assert_eq!(suite_id, 1);
     }
 }
-

@@ -138,7 +138,12 @@ mod tests {
     const A: [u8; 16] = [1; 16];
 
     fn view(state: SessionStateKind, needs_rehandshake: bool, generation: u32) -> SessionView {
-        SessionView { state, needs_rehandshake, generation, renewing: false }
+        SessionView {
+            state,
+            needs_rehandshake,
+            generation,
+            renewing: false,
+        }
     }
     const B: [u8; 16] = [2; 16];
 
@@ -253,7 +258,13 @@ mod tests {
         let (mut events, seen) = recording();
         let calm = view(SessionStateKind::Established, false, 0);
         events.publish(&A, Some(calm));
-        events.publish(&A, Some(SessionView { renewing: true, ..calm }));
+        events.publish(
+            &A,
+            Some(SessionView {
+                renewing: true,
+                ..calm
+            }),
+        );
         events.publish(&A, Some(calm));
 
         let seen = seen.lock().unwrap();

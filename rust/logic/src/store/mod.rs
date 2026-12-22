@@ -122,7 +122,11 @@ impl Store {
             return;
         };
         for (message_id, contact_device_id) in owners {
-            observer(MessageChange { contact_device_id, message_id, kind });
+            observer(MessageChange {
+                contact_device_id,
+                message_id,
+                kind,
+            });
         }
     }
 
@@ -254,7 +258,9 @@ impl Store {
         is_verified: bool,
         verified_safety_number: Option<&str>,
     ) -> Result<()> {
-        self.with_conn(|conn| contacts::set_verified_with_sn(conn, device_id, is_verified, verified_safety_number))
+        self.with_conn(|conn| {
+            contacts::set_verified_with_sn(conn, device_id, is_verified, verified_safety_number)
+        })
     }
 
     /// Consulta se um contato está verificado e o Safety Number salvo na verificação.
@@ -321,7 +327,13 @@ impl Store {
         created_at_unix_secs: i64,
     ) -> Result<i64> {
         let id = self.with_conn(|conn| {
-            messages::insert_pending(conn, contact_device_id, packet_type, body, created_at_unix_secs)
+            messages::insert_pending(
+                conn,
+                contact_device_id,
+                packet_type,
+                body,
+                created_at_unix_secs,
+            )
         })?;
         self.announce(MessageChangeKind::Added, &[id]);
         Ok(id)
@@ -336,7 +348,13 @@ impl Store {
         received_at_unix_secs: i64,
     ) -> Result<i64> {
         let id = self.with_conn(|conn| {
-            messages::insert_incoming(conn, contact_device_id, packet_type, body, received_at_unix_secs)
+            messages::insert_incoming(
+                conn,
+                contact_device_id,
+                packet_type,
+                body,
+                received_at_unix_secs,
+            )
         })?;
         // Idempotente por `global_id`: a repetição devolve a linha que já
         // existia e o aviso repetido é inofensivo, o Dart aplica por id.
@@ -387,7 +405,9 @@ impl Store {
         &self,
         contact_device_id: &[u8; 16],
     ) -> Result<usize> {
-        let ids = self.with_conn(|conn| messages::mark_sending_unknown_for_contact(conn, contact_device_id))?;
+        let ids = self.with_conn(|conn| {
+            messages::mark_sending_unknown_for_contact(conn, contact_device_id)
+        })?;
         self.announce(MessageChangeKind::Updated, &ids);
         Ok(ids.len())
     }
@@ -401,8 +421,12 @@ impl Store {
     }
 
     /// Devolve à fila os envios em `Sending` de um único contato.
-    pub fn requeue_sending_messages_for_contact(&self, contact_device_id: &[u8; 16]) -> Result<usize> {
-        let ids = self.with_conn(|conn| messages::requeue_sending_for_contact(conn, contact_device_id))?;
+    pub fn requeue_sending_messages_for_contact(
+        &self,
+        contact_device_id: &[u8; 16],
+    ) -> Result<usize> {
+        let ids =
+            self.with_conn(|conn| messages::requeue_sending_for_contact(conn, contact_device_id))?;
         self.announce(MessageChangeKind::Updated, &ids);
         Ok(ids.len())
     }
@@ -422,7 +446,9 @@ impl Store {
         file_id: &[u8; 16],
         contact_device_id: &[u8; 16],
     ) -> Result<bool> {
-        let changed = self.with_conn(|conn| messages::reopen_failed_by_file_id(conn, file_id, contact_device_id))?;
+        let changed = self.with_conn(|conn| {
+            messages::reopen_failed_by_file_id(conn, file_id, contact_device_id)
+        })?;
         if changed {
             self.announce_by_file_id(file_id, contact_device_id);
         }
@@ -450,7 +476,9 @@ impl Store {
         file_id: &[u8; 16],
         contact_device_id: &[u8; 16],
     ) -> Result<bool> {
-        let changed = self.with_conn(|conn| messages::mark_rejected_by_file_id(conn, file_id, contact_device_id))?;
+        let changed = self.with_conn(|conn| {
+            messages::mark_rejected_by_file_id(conn, file_id, contact_device_id)
+        })?;
         if changed {
             self.announce_by_file_id(file_id, contact_device_id);
         }
@@ -463,7 +491,9 @@ impl Store {
         file_id: &[u8; 16],
         contact_device_id: &[u8; 16],
     ) -> Result<bool> {
-        let changed = self.with_conn(|conn| messages::mark_expired_by_file_id(conn, file_id, contact_device_id))?;
+        let changed = self.with_conn(|conn| {
+            messages::mark_expired_by_file_id(conn, file_id, contact_device_id)
+        })?;
         if changed {
             self.announce_by_file_id(file_id, contact_device_id);
         }
@@ -476,7 +506,8 @@ impl Store {
         file_id: &[u8; 16],
         contact_device_id: &[u8; 16],
     ) -> Result<bool> {
-        let changed = self.with_conn(|conn| messages::mark_failed_by_file_id(conn, file_id, contact_device_id))?;
+        let changed = self
+            .with_conn(|conn| messages::mark_failed_by_file_id(conn, file_id, contact_device_id))?;
         if changed {
             self.announce_by_file_id(file_id, contact_device_id);
         }
@@ -490,8 +521,9 @@ impl Store {
         file_id: &[u8; 16],
         contact_device_id: &[u8; 16],
     ) -> Result<bool> {
-        let ids =
-            self.with_conn(|conn| messages::mark_received_failed_by_file_id(conn, file_id, contact_device_id))?;
+        let ids = self.with_conn(|conn| {
+            messages::mark_received_failed_by_file_id(conn, file_id, contact_device_id)
+        })?;
         self.announce(MessageChangeKind::Updated, &ids);
         Ok(!ids.is_empty())
     }
@@ -517,7 +549,9 @@ impl Store {
         target_id_str: &str,
         contact_device_id: &[u8; 16],
     ) -> Result<Option<i64>> {
-        let id = self.with_conn(|conn| messages::mark_delivered_by_target(conn, target_id_str, contact_device_id))?;
+        let id = self.with_conn(|conn| {
+            messages::mark_delivered_by_target(conn, target_id_str, contact_device_id)
+        })?;
         if let Some(id) = id {
             self.announce(MessageChangeKind::Updated, &[id]);
         }
@@ -544,7 +578,8 @@ impl Store {
 
     /// Varre e destrói chaves de mensagens efêmeras vencidas.
     pub fn sweep_expired_ephemeral_messages(&self, unix_now: i64) -> Result<usize> {
-        let expired = self.with_conn(|conn| messages::sweep_expired_ephemeral_messages(conn, unix_now))?;
+        let expired =
+            self.with_conn(|conn| messages::sweep_expired_ephemeral_messages(conn, unix_now))?;
         self.announce(MessageChangeKind::KeyExpired, &expired);
         Ok(expired.len())
     }
@@ -561,11 +596,16 @@ impl Store {
         since_id: Option<i64>,
         limit: Option<usize>,
     ) -> Result<Vec<messages::StoredMessage>> {
-        self.with_conn(|conn| messages::list_for_contact_paginated(conn, contact_device_id, since_id, limit))
+        self.with_conn(|conn| {
+            messages::list_for_contact_paginated(conn, contact_device_id, since_id, limit)
+        })
     }
 
     /// Todas as mensagens de um contato, mais antigas primeiro.
-    pub fn list_messages(&self, contact_device_id: &[u8; 16]) -> Result<Vec<messages::StoredMessage>> {
+    pub fn list_messages(
+        &self,
+        contact_device_id: &[u8; 16],
+    ) -> Result<Vec<messages::StoredMessage>> {
         self.list_messages_paginated(contact_device_id, None, None)
     }
 
@@ -613,7 +653,13 @@ impl Store {
         created_at_unix_secs: i64,
     ) -> Result<()> {
         self.with_conn(|conn| {
-            messages::add_reaction(conn, message_id, contact_device_id, emoji, created_at_unix_secs)
+            messages::add_reaction(
+                conn,
+                message_id,
+                contact_device_id,
+                emoji,
+                created_at_unix_secs,
+            )
         })?;
         self.announce(MessageChangeKind::ReactionsChanged, &[message_id]);
         Ok(())
@@ -628,7 +674,13 @@ impl Store {
         created_at_unix_secs: i64,
     ) -> Result<Option<i64>> {
         let id = self.with_conn(|conn| {
-            messages::add_reaction_by_target(conn, target_id_str, contact_device_id, emoji, created_at_unix_secs)
+            messages::add_reaction_by_target(
+                conn,
+                target_id_str,
+                contact_device_id,
+                emoji,
+                created_at_unix_secs,
+            )
         })?;
         if let Some(id) = id {
             self.announce(MessageChangeKind::ReactionsChanged, &[id]);
@@ -686,7 +738,8 @@ impl Store {
     where
         F: FnOnce(&[u8; 16]) -> bool,
     {
-        let cancelled = self.with_conn(|conn| messages::cancel_queued_transfer_if(conn, message_id, is_idle))?;
+        let cancelled =
+            self.with_conn(|conn| messages::cancel_queued_transfer_if(conn, message_id, is_idle))?;
         if let Some((file_id, contact_device_id)) = cancelled {
             if let Some(observer) = self.observer.read().ok().and_then(|slot| slot.clone()) {
                 observer(MessageChange {
@@ -729,14 +782,19 @@ impl Store {
 
     /// Registra que a oferta (`FILE_METADATA`) da transferência foi selada.
     pub fn mark_file_transfer_offered(&self, file_id: &[u8; 16]) -> Result<()> {
-        if let Some(contact_device_id) = self.with_conn(|conn| transfers::mark_offered(conn, file_id))? {
+        if let Some(contact_device_id) =
+            self.with_conn(|conn| transfers::mark_offered(conn, file_id))?
+        {
             self.announce_by_file_id(file_id, &contact_device_id);
         }
         Ok(())
     }
 
     /// Quantos envios ao contato ainda esperam resposta (a fila offline, D30).
-    pub fn count_unanswered_sending_transfers(&self, contact_device_id: &[u8; 16]) -> Result<usize> {
+    pub fn count_unanswered_sending_transfers(
+        &self,
+        contact_device_id: &[u8; 16],
+    ) -> Result<usize> {
         self.with_conn(|conn| transfers::count_unanswered_sending(conn, contact_device_id))
     }
 
@@ -770,7 +828,11 @@ impl Store {
     }
 
     /// A lápide de `file_id`, se ainda não venceu em `now`.
-    pub fn find_transfer_tombstone(&self, file_id: &[u8; 16], now: i64) -> Result<Option<transfers::Tombstone>> {
+    pub fn find_transfer_tombstone(
+        &self,
+        file_id: &[u8; 16],
+        now: i64,
+    ) -> Result<Option<transfers::Tombstone>> {
         self.with_conn(|conn| transfers::find_tombstone(conn, file_id, now))
     }
 
@@ -880,11 +942,14 @@ mod tests {
         let contact = LocalIdentity::generate().unwrap().public();
         {
             let store = Store::open(&path, &k).unwrap();
-            store.insert_contact(&contact, 1_700_000_000, Some("Alice")).unwrap();
+            store
+                .insert_contact(&contact, 1_700_000_000, Some("Alice"))
+                .unwrap();
         }
 
         let store = Store::open(&path, &k).unwrap();
-        let (found, paired_at, nickname, is_verified) = store.find_contact(&contact.device_id).unwrap().unwrap();
+        let (found, paired_at, nickname, is_verified) =
+            store.find_contact(&contact.device_id).unwrap().unwrap();
         assert_eq!(found, contact);
         assert_eq!(paired_at, 1_700_000_000);
         assert_eq!(nickname.as_deref(), Some("Alice"));
@@ -946,7 +1011,9 @@ mod tests {
         let listed = store.list_contacts().unwrap();
         assert_eq!(listed.len(), 2);
         assert!(listed.iter().any(|(c, _, _, _)| c == &a));
-        assert!(listed.iter().any(|(c, _, nick, _)| c == &b && nick.as_deref() == Some("Bob")));
+        assert!(listed
+            .iter()
+            .any(|(c, _, nick, _)| c == &b && nick.as_deref() == Some("Bob")));
     }
 
     #[test]
@@ -964,7 +1031,10 @@ mod tests {
         assert!(store.is_closed().unwrap());
 
         // Operação sobre banco trancado falha com Error::Locked
-        assert!(matches!(store.load_or_create_identity(), Err(Error::Locked)));
+        assert!(matches!(
+            store.load_or_create_identity(),
+            Err(Error::Locked)
+        ));
 
         // Reabre com a chave mestre
         store.reopen(&path, &k).unwrap();
@@ -1004,7 +1074,9 @@ mod tests {
         assert!(nick.is_none());
 
         // Atualiza apelido do contato
-        store.update_contact_nickname(&contact.device_id, "Meu Amigo").unwrap();
+        store
+            .update_contact_nickname(&contact.device_id, "Meu Amigo")
+            .unwrap();
         let (_, _, nick, _) = store.find_contact(&contact.device_id).unwrap().unwrap();
         assert_eq!(nick.as_deref(), Some("Meu Amigo"));
 
@@ -1014,8 +1086,12 @@ mod tests {
         assert_eq!(nick.as_deref(), Some("Meu Amigo"));
 
         // Verificação de contato
-        store.set_contact_verified(&contact.device_id, true, Some("12345 67890")).unwrap();
-        let (verified, sn) = store.get_contact_verified_status(&contact.device_id).unwrap();
+        store
+            .set_contact_verified(&contact.device_id, true, Some("12345 67890"))
+            .unwrap();
+        let (verified, sn) = store
+            .get_contact_verified_status(&contact.device_id)
+            .unwrap();
         assert!(verified);
         assert_eq!(sn.as_deref(), Some("12345 67890"));
 
@@ -1025,9 +1101,15 @@ mod tests {
         // Configurações do app (ex: apelido próprio)
         assert_eq!(store.get_config("my_nickname").unwrap(), None);
         store.set_config("my_nickname", "Luis").unwrap();
-        assert_eq!(store.get_config("my_nickname").unwrap().as_deref(), Some("Luis"));
+        assert_eq!(
+            store.get_config("my_nickname").unwrap().as_deref(),
+            Some("Luis")
+        );
         store.set_config("my_nickname", "Luis H.").unwrap();
-        assert_eq!(store.get_config("my_nickname").unwrap().as_deref(), Some("Luis H."));
+        assert_eq!(
+            store.get_config("my_nickname").unwrap().as_deref(),
+            Some("Luis H.")
+        );
     }
 
     #[test]
@@ -1053,7 +1135,12 @@ mod tests {
             store.set_ephemeral_ttl(&contact.device_id, 60).unwrap();
 
             let msg_id = store
-                .insert_incoming_message(&contact.device_id, PacketType::MsgText, "segredo efêmero", 1000)
+                .insert_incoming_message(
+                    &contact.device_id,
+                    PacketType::MsgText,
+                    "segredo efêmero",
+                    1000,
+                )
                 .unwrap();
 
             let k_msg: Vec<u8> = store
@@ -1094,7 +1181,9 @@ mod tests {
         // Lê todo o conteúdo das páginas do banco decifrado.
         let decrypted_db_bytes = std::fs::read(&plaintext_path).unwrap();
         assert!(
-            !decrypted_db_bytes.windows(k_msg.len()).any(|w| w == k_msg.as_slice()),
+            !decrypted_db_bytes
+                .windows(k_msg.len())
+                .any(|w| w == k_msg.as_slice()),
             "K_msg ainda encontrada nas páginas livres do banco decifrado!"
         );
 
@@ -1103,7 +1192,9 @@ mod tests {
         if wal_path.exists() {
             let wal_bytes = std::fs::read(&wal_path).unwrap();
             assert!(
-                !wal_bytes.windows(k_msg.len()).any(|w| w == k_msg.as_slice()),
+                !wal_bytes
+                    .windows(k_msg.len())
+                    .any(|w| w == k_msg.as_slice()),
                 "K_msg ainda encontrada no WAL!"
             );
             assert_eq!(wal_bytes.len(), 0, "WAL deve estar truncado após sweep");
@@ -1133,7 +1224,8 @@ mod tests {
 
         // 2. Reabre pelo Store::open (que agora aplica PRAGMA cipher_compatibility = 4)
         let store = Store::open(&path, &k).unwrap();
-        let (found, paired_at, nickname, _) = store.find_contact(&contact.device_id).unwrap().unwrap();
+        let (found, paired_at, nickname, _) =
+            store.find_contact(&contact.device_id).unwrap().unwrap();
         assert_eq!(found, contact);
         assert_eq!(paired_at, 1_700_000_000);
         assert_eq!(nickname.as_deref(), Some("LegacyAlice"));
@@ -1200,10 +1292,14 @@ mod tests {
         assert_eq!(count_before, count_after);
 
         let nick_before: String = conn_before
-            .query_row("SELECT nickname FROM contacts LIMIT 1", [], |row| row.get(0))
+            .query_row("SELECT nickname FROM contacts LIMIT 1", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         let nick_after: String = conn_after
-            .query_row("SELECT nickname FROM contacts LIMIT 1", [], |row| row.get(0))
+            .query_row("SELECT nickname FROM contacts LIMIT 1", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(nick_before, nick_after);
         assert_eq!(nick_before, "ExportTest");
@@ -1233,8 +1329,13 @@ mod tests {
             conn.execute(
                 "INSERT INTO contacts (device_id, signing_pubkey, dh_pubkey, paired_at, nickname)
                  VALUES (?1, ?2, ?3, 1000, 'Legacy')",
-                rusqlite::params![contact.device_id.as_slice(), contact.signing.as_slice(), contact.dh.as_bytes().as_slice()],
-            ).unwrap();
+                rusqlite::params![
+                    contact.device_id.as_slice(),
+                    contact.signing.as_slice(),
+                    contact.dh.as_bytes().as_slice()
+                ],
+            )
+            .unwrap();
 
             // Insere mensagem
             conn.execute(
@@ -1307,29 +1408,75 @@ mod tests {
         }).unwrap();
 
         // Afirma que antes do expurgo existem linhas na versão 1
-        store.with_conn(|conn| {
-            let m_count: i64 = conn.query_row("SELECT count(*) FROM messages WHERE body_cipher_version = 1", [], |r| r.get(0)).unwrap();
-            let k_count: i64 = conn.query_row("SELECT count(*) FROM ephemeral_message_keys WHERE message_id = 10", [], |r| r.get(0)).unwrap();
-            let f_count: i64 = conn.query_row("SELECT count(*) FROM file_transfers WHERE staging_cipher_version = 1", [], |r| r.get(0)).unwrap();
-            assert_eq!(m_count, 1);
-            assert_eq!(k_count, 1);
-            assert_eq!(f_count, 1);
-            Ok(())
-        }).unwrap();
+        store
+            .with_conn(|conn| {
+                let m_count: i64 = conn
+                    .query_row(
+                        "SELECT count(*) FROM messages WHERE body_cipher_version = 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let k_count: i64 = conn
+                    .query_row(
+                        "SELECT count(*) FROM ephemeral_message_keys WHERE message_id = 10",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let f_count: i64 = conn
+                    .query_row(
+                        "SELECT count(*) FROM file_transfers WHERE staging_cipher_version = 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(m_count, 1);
+                assert_eq!(k_count, 1);
+                assert_eq!(f_count, 1);
+                Ok(())
+            })
+            .unwrap();
 
         // Executa o expurgo da suíte desativada 1 (Item 4)
         store.purge_retired_cipher_data(1).unwrap();
 
         // Afirma que nenhuma linha de messages, ephemeral_message_keys ou file_transfers fica com versão de cifra desativada
-        store.with_conn(|conn| {
-            let m_count: i64 = conn.query_row("SELECT count(*) FROM messages WHERE body_cipher_version = 1", [], |r| r.get(0)).unwrap();
-            let k_count: i64 = conn.query_row("SELECT count(*) FROM ephemeral_message_keys WHERE message_id = 10", [], |r| r.get(0)).unwrap();
-            let f_count: i64 = conn.query_row("SELECT count(*) FROM file_transfers WHERE staging_cipher_version = 1", [], |r| r.get(0)).unwrap();
-            assert_eq!(m_count, 0, "nenhuma linha de messages deve permanecer na versao desativada");
-            assert_eq!(k_count, 0, "nenhuma chave efêmera deve permanecer");
-            assert_eq!(f_count, 0, "nenhuma linha de file_transfers deve permanecer na versao desativada");
-            Ok(())
-        }).unwrap();
+        store
+            .with_conn(|conn| {
+                let m_count: i64 = conn
+                    .query_row(
+                        "SELECT count(*) FROM messages WHERE body_cipher_version = 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let k_count: i64 = conn
+                    .query_row(
+                        "SELECT count(*) FROM ephemeral_message_keys WHERE message_id = 10",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let f_count: i64 = conn
+                    .query_row(
+                        "SELECT count(*) FROM file_transfers WHERE staging_cipher_version = 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    m_count, 0,
+                    "nenhuma linha de messages deve permanecer na versao desativada"
+                );
+                assert_eq!(k_count, 0, "nenhuma chave efêmera deve permanecer");
+                assert_eq!(
+                    f_count, 0,
+                    "nenhuma linha de file_transfers deve permanecer na versao desativada"
+                );
+                Ok(())
+            })
+            .unwrap();
     }
 
     mod message_changes {
@@ -1337,7 +1484,9 @@ mod tests {
         use crate::wire::packet_type::PacketType;
         use std::sync::{Arc, Mutex};
 
-        fn observed_store(dir: &tempfile::TempDir) -> (Store, [u8; 16], Arc<Mutex<Vec<MessageChange>>>) {
+        fn observed_store(
+            dir: &tempfile::TempDir,
+        ) -> (Store, [u8; 16], Arc<Mutex<Vec<MessageChange>>>) {
             let store = Store::open(&temp_db_path(dir), &key(3)).unwrap();
             let contact = LocalIdentity::generate().unwrap().public();
             store.insert_contact(&contact, 100, None).unwrap();
@@ -1355,22 +1504,34 @@ mod tests {
         fn announces_added_updated_and_reactions_with_owner() {
             let dir = tempfile::tempdir().unwrap();
             let (store, contact, seen) = observed_store(&dir);
-            let id = store.insert_pending_message(&contact, PacketType::MsgText, "oi", 1000).unwrap();
+            let id = store
+                .insert_pending_message(&contact, PacketType::MsgText, "oi", 1000)
+                .unwrap();
             store.mark_message_sending(id).unwrap();
             store.add_reaction(id, &contact, "👍", 1001).unwrap();
 
             assert_eq!(
                 kinds(&seen),
-                vec![MessageChangeKind::Added, MessageChangeKind::Updated, MessageChangeKind::ReactionsChanged]
+                vec![
+                    MessageChangeKind::Added,
+                    MessageChangeKind::Updated,
+                    MessageChangeKind::ReactionsChanged
+                ]
             );
-            assert!(seen.lock().unwrap().iter().all(|c| c.message_id == id && c.contact_device_id == contact));
+            assert!(seen
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|c| c.message_id == id && c.contact_device_id == contact));
         }
 
         #[test]
         fn stays_silent_when_a_conditional_update_changes_nothing() {
             let dir = tempfile::tempdir().unwrap();
             let (store, contact, seen) = observed_store(&dir);
-            let id = store.insert_pending_message(&contact, PacketType::MsgText, "oi", 1000).unwrap();
+            let id = store
+                .insert_pending_message(&contact, PacketType::MsgText, "oi", 1000)
+                .unwrap();
             store.mark_message_sent(id).unwrap();
             seen.lock().unwrap().clear();
 
@@ -1386,9 +1547,15 @@ mod tests {
         fn bulk_updates_announce_one_event_per_row() {
             let dir = tempfile::tempdir().unwrap();
             let (store, contact, seen) = observed_store(&dir);
-            let a = store.insert_pending_message(&contact, PacketType::MsgText, "a", 1000).unwrap();
-            let b = store.insert_pending_message(&contact, PacketType::MsgText, "b", 1001).unwrap();
-            let untouched = store.insert_pending_message(&contact, PacketType::MsgText, "c", 1002).unwrap();
+            let a = store
+                .insert_pending_message(&contact, PacketType::MsgText, "a", 1000)
+                .unwrap();
+            let b = store
+                .insert_pending_message(&contact, PacketType::MsgText, "b", 1001)
+                .unwrap();
+            let untouched = store
+                .insert_pending_message(&contact, PacketType::MsgText, "c", 1002)
+                .unwrap();
             store.mark_message_sending(a).unwrap();
             store.mark_message_sending(b).unwrap();
             seen.lock().unwrap().clear();
@@ -1406,14 +1573,22 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (store, contact, seen) = observed_store(&dir);
             store.set_ephemeral_ttl(&contact, 60).unwrap();
-            let id = store.insert_incoming_message(&contact, PacketType::MsgText, "segredo", 1000).unwrap();
+            let id = store
+                .insert_incoming_message(&contact, PacketType::MsgText, "segredo", 1000)
+                .unwrap();
             seen.lock().unwrap().clear();
 
             assert_eq!(store.sweep_expired_ephemeral_messages(1000).unwrap(), 0);
             assert!(seen.lock().unwrap().is_empty());
 
             let ceiling = 1000 + 7 * 86400 + 1;
-            assert_eq!(store.next_ephemeral_expiry().unwrap().map(|at| at <= ceiling), Some(true));
+            assert_eq!(
+                store
+                    .next_ephemeral_expiry()
+                    .unwrap()
+                    .map(|at| at <= ceiling),
+                Some(true)
+            );
             assert_eq!(store.sweep_expired_ephemeral_messages(ceiling).unwrap(), 1);
             assert_eq!(kinds(&seen), vec![MessageChangeKind::KeyExpired]);
             assert_eq!(seen.lock().unwrap()[0].message_id, id);
@@ -1426,7 +1601,9 @@ mod tests {
             let (store, contact, seen) = observed_store(&dir);
             store.set_ephemeral_ttl(&contact, 60).unwrap();
             let body = r#"{"viewOnce":true,"text":"x"}"#;
-            let id = store.insert_incoming_message(&contact, PacketType::MsgText, body, 1000).unwrap();
+            let id = store
+                .insert_incoming_message(&contact, PacketType::MsgText, body, 1000)
+                .unwrap();
             seen.lock().unwrap().clear();
 
             store.mark_message_read(id, 1010).unwrap();
@@ -1438,7 +1615,9 @@ mod tests {
         fn get_message_matches_the_list_row_and_misses_unknown_ids() {
             let dir = tempfile::tempdir().unwrap();
             let (store, contact, _seen) = observed_store(&dir);
-            let id = store.insert_pending_message(&contact, PacketType::MsgText, "oi", 1000).unwrap();
+            let id = store
+                .insert_pending_message(&contact, PacketType::MsgText, "oi", 1000)
+                .unwrap();
             store.add_reaction(id, &contact, "👍", 1001).unwrap();
 
             let listed = store.list_messages(&contact).unwrap();
@@ -1455,7 +1634,9 @@ mod tests {
             let store = Store::open(&temp_db_path(&dir), &key(4)).unwrap();
             let contact = LocalIdentity::generate().unwrap().public();
             store.insert_contact(&contact, 100, None).unwrap();
-            store.insert_pending_message(&contact.device_id, PacketType::MsgText, "oi", 1000).unwrap();
+            store
+                .insert_pending_message(&contact.device_id, PacketType::MsgText, "oi", 1000)
+                .unwrap();
         }
 
         #[test]
@@ -1491,4 +1672,3 @@ mod tests {
         }
     }
 }
-

@@ -125,12 +125,9 @@ impl StagingWriter {
     /// Cria (ou trunca, se já existir de uma tentativa anterior) o arquivo
     /// de staging para `file_id` dentro de `staging_dir`, criando o
     /// diretório se preciso.
-    pub fn create(
-        staging_dir: &Path,
-        file_id: [u8; FILE_ID_LEN],
-        key: Key,
-    ) -> Result<Self> {
-        fs::create_dir_all(staging_dir).map_err(|_| Error::Malformed("falha criando diretório de staging"))?;
+    pub fn create(staging_dir: &Path, file_id: [u8; FILE_ID_LEN], key: Key) -> Result<Self> {
+        fs::create_dir_all(staging_dir)
+            .map_err(|_| Error::Malformed("falha criando diretório de staging"))?;
         let path = staging_path(staging_dir, &file_id);
         let file = OpenOptions::new()
             .write(true)
@@ -334,8 +331,8 @@ impl StagingReader {
             return Err(Error::UnsupportedVersion(cipher_version));
         }
         let path = staging_path(staging_dir, &file_id);
-        let file =
-            File::open(&path).map_err(|_| Error::Malformed("staging não encontrado para leitura"))?;
+        let file = File::open(&path)
+            .map_err(|_| Error::Malformed("staging não encontrado para leitura"))?;
         Ok(Self {
             file,
             key,
@@ -655,22 +652,19 @@ mod tests {
         writer.finish().unwrap();
 
         // 2. Abre usando a versão padrão migrada (1)
-        let mut reader = StagingReader::open_with_version(
-            dir.path(),
-            file_id,
-            key,
-            original.len() as u64,
-            1,
-        )
-        .unwrap();
+        let mut reader =
+            StagingReader::open_with_version(dir.path(), file_id, key, original.len() as u64, 1)
+                .unwrap();
 
         let mut decrypted = Vec::new();
         reader.decrypt_to(&mut decrypted).unwrap();
         assert_eq!(decrypted, original);
 
         // 3. Raiz de Merkle bate com a do conteúdo original
-        let expected_root = crate::file::merkle::merkle_root(std::io::Cursor::new(&original)).unwrap();
-        let actual_root = crate::file::merkle::merkle_root(std::io::Cursor::new(&decrypted)).unwrap();
+        let expected_root =
+            crate::file::merkle::merkle_root(std::io::Cursor::new(&original)).unwrap();
+        let actual_root =
+            crate::file::merkle::merkle_root(std::io::Cursor::new(&decrypted)).unwrap();
         assert_eq!(actual_root, expected_root);
     }
 
@@ -680,18 +674,13 @@ mod tests {
         let file_id = [8u8; FILE_ID_LEN];
         let key = chave_de_teste(8);
 
-        let res = StagingReader::open_with_version(
-            dir.path(),
-            file_id,
-            key,
-            100,
-            9,
-        );
+        let res = StagingReader::open_with_version(dir.path(), file_id, key, 100, 9);
         assert!(matches!(res, Err(Error::UnsupportedVersion(9))));
     }
 
     fn write_unfinished(dir: &Path, data: &[u8], tag: u8) {
-        let mut writer = StagingWriter::create(dir, [tag; FILE_ID_LEN], chave_de_teste(tag)).unwrap();
+        let mut writer =
+            StagingWriter::create(dir, [tag; FILE_ID_LEN], chave_de_teste(tag)).unwrap();
         writer.write(data).unwrap();
         // Sem `finish`: simula o bloqueio no meio, com a página final só na RAM.
     }
@@ -700,18 +689,26 @@ mod tests {
     fn finish_can_run_again_without_duplicating_the_last_page() {
         let dir = tempfile::tempdir().unwrap();
         let original: Vec<u8> = (0..PAGE_LEN + 777).map(|i| (i % 241) as u8).collect();
-        let mut writer = StagingWriter::create(dir.path(), [11; FILE_ID_LEN], chave_de_teste(11)).unwrap();
+        let mut writer =
+            StagingWriter::create(dir.path(), [11; FILE_ID_LEN], chave_de_teste(11)).unwrap();
         writer.write(&original).unwrap();
         writer.finish().unwrap();
         writer.finish().unwrap();
 
-        let on_disk = fs::metadata(staging_path(dir.path(), &[11; FILE_ID_LEN])).unwrap().len();
+        let on_disk = fs::metadata(staging_path(dir.path(), &[11; FILE_ID_LEN]))
+            .unwrap()
+            .len();
         assert_eq!(on_disk, sealed_len(original.len() as u64));
         let mut out = Vec::new();
-        StagingReader::open(dir.path(), [11; FILE_ID_LEN], chave_de_teste(11), original.len() as u64)
-            .unwrap()
-            .decrypt_to(&mut out)
-            .unwrap();
+        StagingReader::open(
+            dir.path(),
+            [11; FILE_ID_LEN],
+            chave_de_teste(11),
+            original.len() as u64,
+        )
+        .unwrap()
+        .decrypt_to(&mut out)
+        .unwrap();
         assert_eq!(out, original);
     }
 
@@ -719,7 +716,8 @@ mod tests {
     fn finish_cuts_a_torn_last_page_before_writing_it_again() {
         let dir = tempfile::tempdir().unwrap();
         let original: Vec<u8> = (0..PAGE_LEN + 777).map(|i| (i % 239) as u8).collect();
-        let mut writer = StagingWriter::create(dir.path(), [12; FILE_ID_LEN], chave_de_teste(12)).unwrap();
+        let mut writer =
+            StagingWriter::create(dir.path(), [12; FILE_ID_LEN], chave_de_teste(12)).unwrap();
         writer.write(&original).unwrap();
         // Uma tentativa anterior que morreu no meio da última página: os bytes
         // saíram pelo próprio arquivo do escritor, que ficou adiante deles.
@@ -728,21 +726,34 @@ mod tests {
         writer.finish().unwrap();
 
         let mut out = Vec::new();
-        StagingReader::open(dir.path(), [12; FILE_ID_LEN], chave_de_teste(12), original.len() as u64)
-            .unwrap()
-            .decrypt_to(&mut out)
-            .unwrap();
+        StagingReader::open(
+            dir.path(),
+            [12; FILE_ID_LEN],
+            chave_de_teste(12),
+            original.len() as u64,
+        )
+        .unwrap()
+        .decrypt_to(&mut out)
+        .unwrap();
         assert_eq!(out, original);
     }
 
     #[test]
     fn sealed_len_matches_a_finished_staging() {
         let dir = tempfile::tempdir().unwrap();
-        for (tag, len) in [(7u8, 0usize), (8, 10), (9, PAGE_LEN), (10, PAGE_LEN * 2 + 3)] {
-            let mut writer = StagingWriter::create(dir.path(), [tag; FILE_ID_LEN], chave_de_teste(tag)).unwrap();
+        for (tag, len) in [
+            (7u8, 0usize),
+            (8, 10),
+            (9, PAGE_LEN),
+            (10, PAGE_LEN * 2 + 3),
+        ] {
+            let mut writer =
+                StagingWriter::create(dir.path(), [tag; FILE_ID_LEN], chave_de_teste(tag)).unwrap();
             writer.write(&vec![1u8; len]).unwrap();
             writer.finish().unwrap();
-            let on_disk = fs::metadata(staging_path(dir.path(), &[tag; FILE_ID_LEN])).unwrap().len();
+            let on_disk = fs::metadata(staging_path(dir.path(), &[tag; FILE_ID_LEN]))
+                .unwrap()
+                .len();
             assert_eq!(sealed_len(len as u64), on_disk, "len {len}");
         }
     }
@@ -751,7 +762,10 @@ mod tests {
     fn full_pages_on_disk_ignores_the_unflushed_tail() {
         let dir = tempfile::tempdir().unwrap();
         write_unfinished(dir.path(), &vec![1u8; PAGE_LEN * 3 + 500], 1);
-        assert_eq!(full_pages_on_disk(dir.path(), &[1; FILE_ID_LEN]).unwrap(), 3);
+        assert_eq!(
+            full_pages_on_disk(dir.path(), &[1; FILE_ID_LEN]).unwrap(),
+            3
+        );
     }
 
     #[test]
@@ -762,19 +776,29 @@ mod tests {
 
         let keep = PAGE_LEN + 100;
         let mut seen = Vec::new();
-        let mut writer =
-            StagingWriter::resume(dir.path(), [2; FILE_ID_LEN], chave_de_teste(2), keep as u64, |p| seen.extend_from_slice(p))
-                .unwrap();
+        let mut writer = StagingWriter::resume(
+            dir.path(),
+            [2; FILE_ID_LEN],
+            chave_de_teste(2),
+            keep as u64,
+            |p| seen.extend_from_slice(p),
+        )
+        .unwrap();
         assert_eq!(seen, original[..keep]);
         assert_eq!(writer.bytes_written(), PAGE_LEN as u64);
         writer.write(&original[keep..]).unwrap();
         writer.finish().unwrap();
 
         let mut out = Vec::new();
-        StagingReader::open(dir.path(), [2; FILE_ID_LEN], chave_de_teste(2), original.len() as u64)
-            .unwrap()
-            .decrypt_to(&mut out)
-            .unwrap();
+        StagingReader::open(
+            dir.path(),
+            [2; FILE_ID_LEN],
+            chave_de_teste(2),
+            original.len() as u64,
+        )
+        .unwrap()
+        .decrypt_to(&mut out)
+        .unwrap();
         assert_eq!(out, original);
     }
 
@@ -782,8 +806,14 @@ mod tests {
     fn resume_rejects_a_length_beyond_what_is_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         write_unfinished(dir.path(), &vec![3u8; PAGE_LEN * 2 + 10], 3);
-        let err = StagingWriter::resume(dir.path(), [3; FILE_ID_LEN], chave_de_teste(3), (PAGE_LEN * 2 + 1) as u64, |_| {})
-            .unwrap_err();
+        let err = StagingWriter::resume(
+            dir.path(),
+            [3; FILE_ID_LEN],
+            chave_de_teste(3),
+            (PAGE_LEN * 2 + 1) as u64,
+            |_| {},
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
     }
 
@@ -793,8 +823,14 @@ mod tests {
         write_unfinished(dir.path(), &vec![4u8; PAGE_LEN * 2], 4);
         let path = staging_path(dir.path(), &[4; FILE_ID_LEN]);
         let before = fs::metadata(&path).unwrap().len();
-        let err = StagingWriter::resume(dir.path(), [4; FILE_ID_LEN], chave_de_teste(5), PAGE_LEN as u64, |_| {})
-            .unwrap_err();
+        let err = StagingWriter::resume(
+            dir.path(),
+            [4; FILE_ID_LEN],
+            chave_de_teste(5),
+            PAGE_LEN as u64,
+            |_| {},
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::AeadFailure));
         assert_eq!(fs::metadata(&path).unwrap().len(), before);
     }
@@ -803,12 +839,18 @@ mod tests {
     fn read_in_small_pieces_matches_decrypt_to() {
         let dir = tempfile::tempdir().unwrap();
         let original: Vec<u8> = (0..PAGE_LEN * 2 + 777).map(|i| (i % 249) as u8).collect();
-        let mut writer = StagingWriter::create(dir.path(), [6; FILE_ID_LEN], chave_de_teste(6)).unwrap();
+        let mut writer =
+            StagingWriter::create(dir.path(), [6; FILE_ID_LEN], chave_de_teste(6)).unwrap();
         writer.write(&original).unwrap();
         writer.finish().unwrap();
 
-        let mut reader =
-            StagingReader::open(dir.path(), [6; FILE_ID_LEN], chave_de_teste(6), original.len() as u64).unwrap();
+        let mut reader = StagingReader::open(
+            dir.path(),
+            [6; FILE_ID_LEN],
+            chave_de_teste(6),
+            original.len() as u64,
+        )
+        .unwrap();
         let mut out = Vec::new();
         let mut piece = [0u8; 1000];
         loop {

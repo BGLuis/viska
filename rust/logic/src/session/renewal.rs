@@ -52,9 +52,17 @@ pub(super) struct Candidate {
 #[derive(Debug)]
 enum CandidateStage {
     /// Somos iniciador: INIT enviada em resposta a um `REOPEN`.
-    AwaitingResponse { initiator: Box<Initiator>, init: Vec<u8>, suite: u8 },
+    AwaitingResponse {
+        initiator: Box<Initiator>,
+        init: Vec<u8>,
+        suite: u8,
+    },
     /// Handshake concluído, aguardando o primeiro AEAD válido do par.
-    Established { ratchet: Box<RatchetState>, suite: u8, suites_sent: bool },
+    Established {
+        ratchet: Box<RatchetState>,
+        suite: u8,
+        suites_sent: bool,
+    },
 }
 
 /// A última INIT respondida: o resumo dela e a RESP dada. Os dois são públicos.
@@ -270,10 +278,12 @@ impl Session {
             // Nunca é envelope, então não diz nada sobre o ratchet: uma RESP
             // repetida pelo par (ou fora de hora) não conta como falha.
             if bytes.len() == RESP_LEN && we_initiate && self.candidate_awaits_response() {
-                return Ok(match self.finish_initiator_candidate(local, bytes, transport) {
-                    Some(suites) => Received::reply(suites),
-                    None => Received::default(),
-                });
+                return Ok(
+                    match self.finish_initiator_candidate(local, bytes, transport) {
+                        Some(suites) => Received::reply(suites),
+                        None => Received::default(),
+                    },
+                );
             }
             return Ok(Received::default());
         }
@@ -414,7 +424,10 @@ impl Session {
     fn candidate_awaits_response(&self) -> bool {
         matches!(
             self.candidate,
-            Some(Candidate { stage: CandidateStage::AwaitingResponse { .. }, .. })
+            Some(Candidate {
+                stage: CandidateStage::AwaitingResponse { .. },
+                ..
+            })
         )
     }
 
@@ -490,7 +503,10 @@ impl Session {
         transport: Transport,
     ) -> Option<Vec<u8>> {
         let Candidate { stage, opened_at } = self.candidate.take()?;
-        let CandidateStage::AwaitingResponse { initiator, suite, .. } = stage else {
+        let CandidateStage::AwaitingResponse {
+            initiator, suite, ..
+        } = stage
+        else {
             return None;
         };
         // Em erro, a candidata é descartada: `finish` consome o `Initiator`
@@ -538,7 +554,12 @@ impl Session {
     /// candidata) e `peer_confirmed`, que quem chama (`accept`) acerta.
     fn promote_candidate(&mut self) {
         let Some(Candidate {
-            stage: CandidateStage::Established { ratchet, suite, suites_sent },
+            stage:
+                CandidateStage::Established {
+                    ratchet,
+                    suite,
+                    suites_sent,
+                },
             ..
         }) = self.candidate.take()
         else {
@@ -581,7 +602,9 @@ mod tests {
     }
 
     fn recv(session: &mut Session, local: &LocalIdentity, bytes: &[u8]) -> Received {
-        session.receive(local, bytes, Transport::DataChannel).unwrap()
+        session
+            .receive(local, bytes, Transport::DataChannel)
+            .unwrap()
     }
 
     fn recv_at(session: &mut Session, local: &LocalIdentity, bytes: &[u8], at: u64) -> Received {
@@ -617,7 +640,10 @@ mod tests {
         let a = text(alice_session, b"oi bob");
         assert_eq!(body_of(&recv(bob_session, bob, &a)), Some(&b"oi bob"[..]));
         let b = text(bob_session, b"oi alice");
-        assert_eq!(body_of(&recv(alice_session, alice, &b)), Some(&b"oi alice"[..]));
+        assert_eq!(
+            body_of(&recv(alice_session, alice, &b)),
+            Some(&b"oi alice"[..])
+        );
     }
 
     #[test]
@@ -630,7 +656,9 @@ mod tests {
         let alice_suites = recv(&mut alice_session, &alice, &resp).reply.unwrap();
         let got = recv(&mut bob_session, &bob, &alice_suites);
         assert_eq!(got.message.unwrap().packet_type, PacketType::ControlSuites);
-        let bob_suites = got.reply.expect("o respondedor anuncia ao ganhar cadeia de envio");
+        let bob_suites = got
+            .reply
+            .expect("o respondedor anuncia ao ganhar cadeia de envio");
         let back = recv(&mut alice_session, &alice, &bob_suites);
         assert_eq!(back.message.unwrap().packet_type, PacketType::ControlSuites);
         assert!(back.reply.is_none(), "cada lado anuncia uma vez só");
@@ -647,7 +675,9 @@ mod tests {
         assert!(opened.candidate_opened);
         assert!(bob_session.is_renewing());
 
-        let suites = recv(&mut alice_session, &alice, &opened.reply.unwrap()).reply.unwrap();
+        let suites = recv(&mut alice_session, &alice, &opened.reply.unwrap())
+            .reply
+            .unwrap();
         let confirmed = recv(&mut bob_session, &bob, &suites);
         assert!(confirmed.message.is_some());
         assert_eq!(bob_session.generation(), 1);
@@ -699,7 +729,9 @@ mod tests {
         assert!(!again.candidate_opened);
         assert_eq!(again.reply, first.reply);
 
-        let suites = recv(&mut alice_session, &alice, &first.reply.unwrap()).reply.unwrap();
+        let suites = recv(&mut alice_session, &alice, &first.reply.unwrap())
+            .reply
+            .unwrap();
         let back = recv(&mut bob_session, &bob, &suites).reply.unwrap();
         recv(&mut alice_session, &alice, &back);
         assert_talks(&alice, &mut alice_session, &bob, &mut bob_session);
@@ -718,7 +750,9 @@ mod tests {
         let resp = recv_at(&mut bob_session, &bob, &init, t).reply.unwrap();
         // O sinal de Bob faz a mesma INIT sair de novo.
         let later = t + 1;
-        let init_again = recv_at(&mut alice_session, &alice, &signal, later).reply.unwrap();
+        let init_again = recv_at(&mut alice_session, &alice, &signal, later)
+            .reply
+            .unwrap();
         assert_eq!(init_again, init);
 
         let repeated = recv_at(&mut bob_session, &bob, &init_again, later);
@@ -741,24 +775,38 @@ mod tests {
         let t = now();
         let (mut bob_session, _) = Session::open(&bob, alice.public(), 1).unwrap();
         let signal = bob_session.connect_signal_at(t).unwrap().unwrap();
-        let init = recv_at(&mut alice_session, &alice, &signal, t).reply.unwrap();
+        let init = recv_at(&mut alice_session, &alice, &signal, t)
+            .reply
+            .unwrap();
         let real_resp = recv_at(&mut bob_session, &bob, &init, t).reply.unwrap();
 
         // Alguém injeta 1122 B de lixo antes da RESP verdadeira.
         let junk = crate::util::rng::array::<RESP_LEN>().unwrap();
         recv_at(&mut alice_session, &alice, &junk, t);
-        assert!(recv_at(&mut alice_session, &alice, &real_resp, t).reply.is_none());
+        assert!(recv_at(&mut alice_session, &alice, &real_resp, t)
+            .reply
+            .is_none());
 
         // Alice segue na sessão antiga; Bob não a lê e pede de novo.
         let stale = text(&mut alice_session, b"perdida");
         let later = t + SIGNAL_INTERVAL_SECS;
-        let again = recv_at(&mut bob_session, &bob, &stale, later).reply.unwrap();
+        let again = recv_at(&mut bob_session, &bob, &stale, later)
+            .reply
+            .unwrap();
         assert_eq!(again.len(), reopen::REOPEN_LEN);
 
-        let init2 = recv_at(&mut alice_session, &alice, &again, later).reply.unwrap();
-        let resp2 = recv_at(&mut bob_session, &bob, &init2, later).reply.unwrap();
-        let suites = recv_at(&mut alice_session, &alice, &resp2, later).reply.unwrap();
-        let back = recv_at(&mut bob_session, &bob, &suites, later).reply.unwrap();
+        let init2 = recv_at(&mut alice_session, &alice, &again, later)
+            .reply
+            .unwrap();
+        let resp2 = recv_at(&mut bob_session, &bob, &init2, later)
+            .reply
+            .unwrap();
+        let suites = recv_at(&mut alice_session, &alice, &resp2, later)
+            .reply
+            .unwrap();
+        let back = recv_at(&mut bob_session, &bob, &suites, later)
+            .reply
+            .unwrap();
         recv_at(&mut alice_session, &alice, &back, later);
         assert_talks(&alice, &mut alice_session, &bob, &mut bob_session);
     }
@@ -769,7 +817,9 @@ mod tests {
         let t = now();
         let (mut bob_session, _) = Session::open(&bob, alice.public(), 1).unwrap();
         let first = bob_session.connect_signal_at(t).unwrap().unwrap();
-        let init = recv_at(&mut alice_session, &alice, &first, t).reply.unwrap();
+        let init = recv_at(&mut alice_session, &alice, &first, t)
+            .reply
+            .unwrap();
 
         let later = t + SIGNAL_INTERVAL_SECS + 1;
         let second = bob_session.connect_signal_at(later).unwrap().unwrap();
@@ -790,7 +840,9 @@ mod tests {
         let (mut alice_session, init2) = Session::open(&alice, bob.public(), 1).unwrap();
         let opened = recv_at(&mut bob_session, &bob, &init2.unwrap(), later);
         assert!(opened.candidate_opened);
-        let suites = recv(&mut alice_session, &alice, &opened.reply.unwrap()).reply.unwrap();
+        let suites = recv(&mut alice_session, &alice, &opened.reply.unwrap())
+            .reply
+            .unwrap();
         let back = recv(&mut bob_session, &bob, &suites).reply.unwrap();
         recv(&mut alice_session, &alice, &back);
         assert_talks(&alice, &mut alice_session, &bob, &mut bob_session);
@@ -807,15 +859,21 @@ mod tests {
         // Alice reabre de novo 5 s depois: a INIT nova cai no limite de taxa.
         let (mut alice_session, init2) = Session::open(&alice, bob.public(), 1).unwrap();
         let init2 = init2.unwrap();
-        assert!(recv_at(&mut bob_session, &bob, &init2, t + 5).reply.is_none());
+        assert!(recv_at(&mut bob_session, &bob, &init2, t + 5)
+            .reply
+            .is_none());
 
         // Bob escreve pela sessão antiga; Alice não lê e repete a INIT.
         let stale = text(&mut bob_session, b"pela sessao velha");
         let later = t + SIGNAL_INTERVAL_SECS + 5;
-        let again = recv_at(&mut alice_session, &alice, &stale, later).reply.unwrap();
+        let again = recv_at(&mut alice_session, &alice, &stale, later)
+            .reply
+            .unwrap();
         assert_eq!(again, init2);
 
-        let resp = recv_at(&mut bob_session, &bob, &again, later).reply.unwrap();
+        let resp = recv_at(&mut bob_session, &bob, &again, later)
+            .reply
+            .unwrap();
         let suites = recv(&mut alice_session, &alice, &resp).reply.unwrap();
         let back = recv(&mut bob_session, &bob, &suites).reply.unwrap();
         recv(&mut alice_session, &alice, &back);
@@ -849,7 +907,9 @@ mod tests {
         assert!(recv_at(&mut bob_session, &bob, &forge(), t).candidate_opened);
         let second = recv_at(&mut bob_session, &bob, &forge(), t + 1);
         assert!(!second.candidate_opened && second.reply.is_none());
-        assert!(recv_at(&mut bob_session, &bob, &forge(), t + SIGNAL_INTERVAL_SECS).candidate_opened);
+        assert!(
+            recv_at(&mut bob_session, &bob, &forge(), t + SIGNAL_INTERVAL_SECS).candidate_opened
+        );
     }
 
     #[test]
@@ -900,10 +960,16 @@ mod tests {
 
         let opened = recv(&mut bob_session, &bob, &forged);
         assert!(opened.candidate_opened);
-        assert!(opened.reply.is_some(), "INIT não é autenticada: a RESP sai mesmo assim");
+        assert!(
+            opened.reply.is_some(),
+            "INIT não é autenticada: a RESP sai mesmo assim"
+        );
 
         let a = text(&mut alice_session, b"ainda aqui");
-        assert_eq!(body_of(&recv(&mut bob_session, &bob, &a)), Some(&b"ainda aqui"[..]));
+        assert_eq!(
+            body_of(&recv(&mut bob_session, &bob, &a)),
+            Some(&b"ainda aqui"[..])
+        );
         assert_eq!(bob_session.generation(), 0);
     }
 
@@ -943,7 +1009,9 @@ mod tests {
         let (alice, _old_alice, bob, mut bob_session) = established_pair();
         let (mut alice_session, init) = Session::open(&alice, bob.public(), 1).unwrap();
         let stale = now() - CANDIDATE_TIMEOUT_SECS - 1;
-        let resp = recv_at(&mut bob_session, &bob, &init.unwrap(), stale).reply.unwrap();
+        let resp = recv_at(&mut bob_session, &bob, &init.unwrap(), stale)
+            .reply
+            .unwrap();
         assert!(!bob_session.is_renewing());
 
         let suites = recv(&mut alice_session, &alice, &resp).reply.unwrap();
@@ -989,7 +1057,10 @@ mod tests {
         let (mut alice_session, init) = Session::open(&alice, bob.public(), 1).unwrap();
         let got = recv(&mut alice_session, &alice, &stale);
         assert!(got.message.is_none());
-        assert_eq!(got.reply, init, "o par não está na nossa sessão: repete a INIT");
+        assert_eq!(
+            got.reply, init,
+            "o par não está na nossa sessão: repete a INIT"
+        );
         assert!(!alice_session.is_failed());
         assert_eq!(alice_session.pending_outgoing_handshake(), init.as_deref());
     }
@@ -1005,11 +1076,16 @@ mod tests {
         assert_eq!(recv_at(&mut alice_session, &alice, &first, t).reply, init);
 
         let second = bob_session.connect_signal_at(t + 1).unwrap().unwrap();
-        assert!(recv_at(&mut alice_session, &alice, &second, t + 1).reply.is_none());
+        assert!(recv_at(&mut alice_session, &alice, &second, t + 1)
+            .reply
+            .is_none());
 
         let later = t + SIGNAL_INTERVAL_SECS + 1;
         let third = bob_session.connect_signal_at(later).unwrap().unwrap();
-        assert_eq!(recv_at(&mut alice_session, &alice, &third, later).reply, init);
+        assert_eq!(
+            recv_at(&mut alice_session, &alice, &third, later).reply,
+            init
+        );
     }
 
     #[test]
@@ -1023,7 +1099,9 @@ mod tests {
             .reply
             .expect("o respondedor lembra o par de que reabriu");
         assert_eq!(signal.len(), reopen::REOPEN_LEN);
-        assert!(recv_at(&mut bob_session, &bob, &stale, t + 1).reply.is_none());
+        assert!(recv_at(&mut bob_session, &bob, &stale, t + 1)
+            .reply
+            .is_none());
 
         assert!(recv(&mut alice_session, &alice, &signal).candidate_opened);
     }

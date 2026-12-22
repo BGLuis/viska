@@ -22,16 +22,16 @@ use crate::ffi::core::Core;
 use crate::ffi::error::FfiError;
 use crate::ffi::types::{
     DeliveryStateDto, IncomingMessageDto, IncomingResultDto, MessageDirectionDto, MessageDto,
-    MessageEventDto, MessageKindDto,
-    SealedMessageDto, SessionStateEventDto, SessionStateKind, SessionStatusDto,
+    MessageEventDto, MessageKindDto, SealedMessageDto, SessionStateEventDto, SessionStateKind,
+    SessionStatusDto,
 };
 use crate::frb_generated::StreamSink;
 use crate::message_events::MessageEventSink;
 use crate::session_events::{PublishOnExit, SessionEventSink, SessionView};
 use viska_proto::crypto::identity::DEVICE_ID_LEN;
 use viska_proto::session::Session;
-use viska_proto::wire::plaintext::InnerPlaintext;
 use viska_proto::wire::packet_type::PacketType;
+use viska_proto::wire::plaintext::InnerPlaintext;
 use viska_proto::wire::transport::Transport;
 
 fn to_device_id(bytes: Vec<u8>) -> Result<[u8; DEVICE_ID_LEN], FfiError> {
@@ -98,7 +98,8 @@ impl Core {
         // velha continua lá e a pessoa pode tentar de novo, em vez de ficar com
         // uma sessão nova e textos presos em `Sending`.
         if had_session {
-            self.store.requeue_sending_messages_for_contact(&device_id)?;
+            self.store
+                .requeue_sending_messages_for_contact(&device_id)?;
         }
 
         let mut sessions = self.lock_sessions()?;
@@ -134,15 +135,14 @@ impl Core {
 
     /// Núcleo de [`Self::subscribe_session_events`], sem o `StreamSink`, para
     /// que os testes observem os eventos sem subir a ponte.
-    pub(crate) fn set_session_event_sink(
-        &self,
-        sink: SessionEventSink,
-    ) -> Result<(), FfiError> {
+    pub(crate) fn set_session_event_sink(&self, sink: SessionEventSink) -> Result<(), FfiError> {
         let sessions = self.sessions.lock().map_err(|_| FfiError::Internal)?;
         let mut events = self.session_events.lock().map_err(|_| FfiError::Internal)?;
         events.set_sink(
             sink,
-            sessions.iter().map(|(id, session)| (*id, Some(snapshot(session)))),
+            sessions
+                .iter()
+                .map(|(id, session)| (*id, Some(snapshot(session)))),
         );
         Ok(())
     }
@@ -173,7 +173,10 @@ impl Core {
     /// (inclusive `?`): as transições nascem em pontos demais para lembrar de
     /// chamar `publish_session` em cada `return`.
     pub(crate) fn publish_on_exit(&self, device_id: [u8; DEVICE_ID_LEN]) -> PublishOnExit<'_> {
-        PublishOnExit { core: self, device_id }
+        PublishOnExit {
+            core: self,
+            device_id,
+        }
     }
 
     /// Abre a sessão com um contato pareado e a registra em `sessions`.
@@ -249,8 +252,12 @@ impl Core {
         let mut sessions = self.lock_sessions()?;
 
         // Se o corpo for uma reação, vincula à mensagem no banco local:
-        if let Some((target_id, emoji)) = viska_proto::store::messages::parse_reaction_metadata(&body) {
-            let _ = self.store.add_reaction_by_target(&target_id, &device_id, &emoji, created_at);
+        if let Some((target_id, emoji)) =
+            viska_proto::store::messages::parse_reaction_metadata(&body)
+        {
+            let _ = self
+                .store
+                .add_reaction_by_target(&target_id, &device_id, &emoji, created_at);
         }
 
         let message_id = self.store.insert_pending_message(
@@ -262,7 +269,11 @@ impl Core {
 
         let bytes = match sessions.get_mut(&device_id) {
             Some(session) if session.can_send() => {
-                if self.store.try_mark_message_sending(message_id).unwrap_or(false) {
+                if self
+                    .store
+                    .try_mark_message_sending(message_id)
+                    .unwrap_or(false)
+                {
                     match session.encrypt_outgoing(
                         PacketType::MsgText,
                         body.into_bytes(),
@@ -270,7 +281,9 @@ impl Core {
                     ) {
                         Ok(ct) => {
                             if let Ok(cnt) = viska_proto::wire::envelope::counter(&ct) {
-                                let _ = self.store.update_message_ratchet_counter(message_id, cnt as i64);
+                                let _ = self
+                                    .store
+                                    .update_message_ratchet_counter(message_id, cnt as i64);
                             }
                             Some(ct)
                         }
@@ -325,7 +338,9 @@ impl Core {
         // A sessão já mudou: um erro de banco daqui em diante não pode engolir
         // a resposta, senão o par fica sem RESP/INIT e a reabertura para.
         if received.candidate_opened {
-            let _ = self.store.mark_sending_messages_unknown_for_contact(&device_id);
+            let _ = self
+                .store
+                .mark_sending_messages_unknown_for_contact(&device_id);
         }
         let message = match received.message {
             Some(inner) => match self.handle_incoming_plaintext(device_id, inner, &bytes) {
@@ -373,11 +388,12 @@ impl Core {
                 upgrades.insert(*device_id, upgrade);
             }
         }
-        let should_upgrade = session.should_upgrade_contact(
-            self.store.get_contact_suite_id(device_id).unwrap_or(0),
-        );
+        let should_upgrade =
+            session.should_upgrade_contact(self.store.get_contact_suite_id(device_id).unwrap_or(0));
         if should_upgrade {
-            let _ = self.store.set_contact_suite_id(device_id, session.current_suite());
+            let _ = self
+                .store
+                .set_contact_suite_id(device_id, session.current_suite());
         }
     }
 
@@ -407,8 +423,15 @@ impl Core {
                     .map_err(|_| FfiError::Internal)?;
 
                 // Se o corpo for uma reação, vincula à mensagem no banco local:
-                if let Some((target_id, emoji)) = viska_proto::store::messages::parse_reaction_metadata(&body) {
-                    let _ = self.store.add_reaction_by_target(&target_id, &device_id, &emoji, received_at);
+                if let Some((target_id, emoji)) =
+                    viska_proto::store::messages::parse_reaction_metadata(&body)
+                {
+                    let _ = self.store.add_reaction_by_target(
+                        &target_id,
+                        &device_id,
+                        &emoji,
+                        received_at,
+                    );
                     return Ok(Some(IncomingMessageDto {
                         message_id: None,
                         body,
@@ -424,7 +447,9 @@ impl Core {
                     received_at,
                 )?;
                 if let Ok(cnt) = viska_proto::wire::envelope::counter(envelope) {
-                    let _ = self.store.update_message_ratchet_counter(message_id, cnt as i64);
+                    let _ = self
+                        .store
+                        .update_message_ratchet_counter(message_id, cnt as i64);
                 }
                 Ok(Some(IncomingMessageDto {
                     message_id: Some(message_id),
@@ -434,7 +459,9 @@ impl Core {
                 }))
             }
             PacketType::MsgReceipt => {
-                if let Some(target_id) = viska_proto::store::messages::parse_receipt_target_id(&inner.body) {
+                if let Some(target_id) =
+                    viska_proto::store::messages::parse_receipt_target_id(&inner.body)
+                {
                     let _ = self.store.mark_delivered_by_target(&target_id, &device_id);
                 }
                 Ok(None)
@@ -579,7 +606,9 @@ impl Core {
         ) {
             Ok(bytes) => {
                 if let Ok(cnt) = viska_proto::wire::envelope::counter(&bytes) {
-                    let _ = self.store.update_message_ratchet_counter(message.id, cnt as i64);
+                    let _ = self
+                        .store
+                        .update_message_ratchet_counter(message.id, cnt as i64);
                 }
                 Ok(Some(SealedMessageDto {
                     message_id: message.id,
@@ -616,7 +645,9 @@ impl Core {
         // A expiração não tem timer: quem olha a timeline é quem a dispara.
         // Falha da varredura não pode esconder a timeline.
         let _ = self.enforce_transfer_deadlines();
-        let stored = self.store.list_messages_paginated(&device_id, since_id, limit)?;
+        let stored = self
+            .store
+            .list_messages_paginated(&device_id, since_id, limit)?;
         let transfers = self.lock_transfers()?;
         let claims = self.lock_claims()?;
         Ok(stored
@@ -649,7 +680,10 @@ impl Core {
     /// para correr no Rust. Não há replay: quem assina lê a timeline depois,
     /// e o que mudar entre as duas coisas chega como evento. Uma nova
     /// assinatura substitui a anterior.
-    pub fn subscribe_message_events(&self, sink: StreamSink<MessageEventDto>) -> Result<(), FfiError> {
+    pub fn subscribe_message_events(
+        &self,
+        sink: StreamSink<MessageEventDto>,
+    ) -> Result<(), FfiError> {
         self.set_message_event_sink(Box::new(move |event| {
             // Erro aqui é o Dart já ter fechado o stream: nada a fazer.
             let _ = sink.add(event);
@@ -659,13 +693,19 @@ impl Core {
     /// Núcleo de [`Self::subscribe_message_events`], sem o `StreamSink`, para
     /// que os testes observem os eventos sem subir a ponte.
     pub(crate) fn set_message_event_sink(&self, sink: MessageEventSink) -> Result<(), FfiError> {
-        self.message_events.lock().map_err(|_| FfiError::Internal)?.set_sink(sink);
+        self.message_events
+            .lock()
+            .map_err(|_| FfiError::Internal)?
+            .set_sink(sink);
         // Quem assina é a `Core` de verdade; a do cofre-isca nunca chega aqui.
-        if !self.expiry_started.swap(true, std::sync::atomic::Ordering::AcqRel)
+        if !self
+            .expiry_started
+            .swap(true, std::sync::atomic::Ordering::AcqRel)
             && !crate::expiry::spawn(Arc::clone(&self.store), Arc::clone(&self.expiry_wake))
         {
             // Só conta como iniciada se a thread subiu; a próxima assinatura tenta de novo.
-            self.expiry_started.store(false, std::sync::atomic::Ordering::Release);
+            self.expiry_started
+                .store(false, std::sync::atomic::Ordering::Release);
         }
         Ok(())
     }
@@ -676,7 +716,9 @@ impl Core {
         self.list_messages_paginated(peer_device_id, None, None)
     }
 
-    pub(super) fn lock_sessions(&self) -> Result<MutexGuard<'_, HashMap<[u8; 16], Session>>, FfiError> {
+    pub(super) fn lock_sessions(
+        &self,
+    ) -> Result<MutexGuard<'_, HashMap<[u8; 16], Session>>, FfiError> {
         self.ensure_not_locked()?;
         self.sessions.lock().map_err(|_| FfiError::Internal)
     }
@@ -709,7 +751,11 @@ fn message_dto(
 
     let (kind, body, audio_file_id) =
         if message.packet_type == viska_proto::wire::packet_type::PacketType::AudioChunk {
-            (MessageKindDto::VoiceNote, String::new(), hex::decode(&message.body).ok())
+            (
+                MessageKindDto::VoiceNote,
+                String::new(),
+                hex::decode(&message.body).ok(),
+            )
         } else if message.packet_type == viska_proto::wire::packet_type::PacketType::FileMetadata {
             (MessageKindDto::File, message.body, None)
         } else {
@@ -1085,7 +1131,11 @@ mod tests {
             .decrypt_incoming(p.device_id_a.clone(), first.bytes.unwrap())
             .unwrap();
 
-        let flushed = p.core_b.flush_next_pending(p.device_id_a.clone()).unwrap().unwrap();
+        let flushed = p
+            .core_b
+            .flush_next_pending(p.device_id_a.clone())
+            .unwrap()
+            .unwrap();
 
         assert_eq!(flushed.message_id, sealed.message_id);
         assert!(flushed.bytes.is_some());
@@ -1103,7 +1153,12 @@ mod tests {
         let id: [u8; 16] = p.device_id_b.clone().try_into().unwrap();
         p.core_a
             .store
-            .insert_pending_message(&id, viska_proto::wire::packet_type::PacketType::FileMetadata, "segredo.pdf", 1)
+            .insert_pending_message(
+                &id,
+                viska_proto::wire::packet_type::PacketType::FileMetadata,
+                "segredo.pdf",
+                1,
+            )
             .unwrap();
 
         let flushed = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap();
@@ -1127,7 +1182,11 @@ mod tests {
             p.device_id_b.clone(),
         );
 
-        let first = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap().unwrap();
+        let first = p
+            .core_a
+            .flush_next_pending(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         let second = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap();
 
         assert_eq!(first.message_id, sealed.message_id);
@@ -1202,7 +1261,12 @@ mod tests {
         let device_id: [u8; 16] = contact.device_id.clone().try_into().unwrap();
         let id = core_a
             .store
-            .insert_pending_message(&device_id, viska_proto::wire::packet_type::PacketType::MsgText, "oi", 1)
+            .insert_pending_message(
+                &device_id,
+                viska_proto::wire::packet_type::PacketType::MsgText,
+                "oi",
+                1,
+            )
             .unwrap();
         core_a.store.mark_message_sending(id).unwrap();
         drop(core_a);
@@ -1246,11 +1310,21 @@ mod tests {
         let device_id: [u8; 16] = contact.device_id.clone().try_into().unwrap();
         let arquivo = core_a
             .store
-            .insert_pending_message(&device_id, viska_proto::wire::packet_type::PacketType::FileMetadata, "a.bin", 1)
+            .insert_pending_message(
+                &device_id,
+                viska_proto::wire::packet_type::PacketType::FileMetadata,
+                "a.bin",
+                1,
+            )
             .unwrap();
         let texto = core_a
             .store
-            .insert_pending_message(&device_id, viska_proto::wire::packet_type::PacketType::MsgText, "oi", 2)
+            .insert_pending_message(
+                &device_id,
+                viska_proto::wire::packet_type::PacketType::MsgText,
+                "oi",
+                2,
+            )
             .unwrap();
         drop(core_a);
 
@@ -1272,7 +1346,12 @@ mod tests {
             .core_a
             .seal_outgoing_text(p.device_id_b.clone(), "oi".to_string())
             .unwrap();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap();
         sealed.message_id
     }
@@ -1286,7 +1365,11 @@ mod tests {
 
         let listed = p.core_a.list_messages(p.device_id_b.clone()).unwrap();
         assert_eq!(listed[0].delivery_state, DeliveryStateDto::Unknown);
-        assert!(p.core_a.flush_next_pending(p.device_id_b).unwrap().is_none());
+        assert!(p
+            .core_a
+            .flush_next_pending(p.device_id_b)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -1296,7 +1379,11 @@ mod tests {
         p.core_a.store.mark_sending_messages_unknown().unwrap();
 
         p.core_a.resend_unknown_message(id).unwrap();
-        let flushed = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap().unwrap();
+        let flushed = p
+            .core_a
+            .flush_next_pending(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
 
         assert_eq!(flushed.message_id, id);
         let listed = p.core_a.list_messages(p.device_id_b).unwrap();
@@ -1428,21 +1515,27 @@ mod tests {
 
         // 1. Cria contagens diferentes de mensagens prévias nos dois bancos
         for i in 1..=2 {
-            p.core_a.store.insert_incoming_message(
-                &dev_b,
-                PacketType::MsgText,
-                &format!("msg prévia A {}", i),
-                1000 + i,
-            ).unwrap();
+            p.core_a
+                .store
+                .insert_incoming_message(
+                    &dev_b,
+                    PacketType::MsgText,
+                    &format!("msg prévia A {}", i),
+                    1000 + i,
+                )
+                .unwrap();
         }
 
         for i in 1..=5 {
-            p.core_b.store.insert_incoming_message(
-                &dev_a,
-                PacketType::MsgText,
-                &format!("msg prévia B {}", i),
-                1000 + i,
-            ).unwrap();
+            p.core_b
+                .store
+                .insert_incoming_message(
+                    &dev_a,
+                    PacketType::MsgText,
+                    &format!("msg prévia B {}", i),
+                    1000 + i,
+                )
+                .unwrap();
         }
 
         // 2. A envia uma mensagem com identificador global único no corpo
@@ -1554,7 +1647,10 @@ mod tests {
         // 1. Mensagem enviada pelo emissor (A) para B
         let sealed = p
             .core_a
-            .seal_outgoing_text(p.device_id_b.clone(), "Mensagem com recibo de entrega".to_string())
+            .seal_outgoing_text(
+                p.device_id_b.clone(),
+                "Mensagem com recibo de entrega".to_string(),
+            )
             .unwrap();
         p.core_a.mark_message_sent(sealed.message_id).unwrap();
 
@@ -1584,7 +1680,10 @@ mod tests {
             .core_a
             .decrypt_incoming(p.device_id_b.clone(), receipt.bytes.unwrap())
             .unwrap();
-        assert!(receipt_incoming.is_none(), "MSG_RECEIPT não produz balão de mensagem");
+        assert!(
+            receipt_incoming.is_none(),
+            "MSG_RECEIPT não produz balão de mensagem"
+        );
 
         // 5. Critério de aceite: list_messages do emissor mostra Delivered
         let msgs_after = p.core_a.list_messages(p.device_id_b.clone()).unwrap();
@@ -1619,13 +1718,19 @@ mod tests {
             bytes[last] ^= 0xff;
             let _ = victim.decrypt_incoming(victim_peer.to_vec(), bytes);
         }
-        let status = victim.session_status(victim_peer.to_vec()).unwrap().unwrap();
+        let status = victim
+            .session_status(victim_peer.to_vec())
+            .unwrap()
+            .unwrap();
         assert_eq!(status.state, SessionStateKind::Failed);
     }
 
     /// `a` manda uma mensagem a `b` para que `b` ganhe cadeia de envio.
     fn give_b_a_send_chain(p: &PairedCores) -> i64 {
-        let first = p.core_a.seal_outgoing_text(p.device_id_b.clone(), "oi".to_owned()).unwrap();
+        let first = p
+            .core_a
+            .seal_outgoing_text(p.device_id_b.clone(), "oi".to_owned())
+            .unwrap();
         p.core_b
             .decrypt_incoming(p.device_id_a.clone(), first.bytes.unwrap())
             .unwrap()
@@ -1636,20 +1741,33 @@ mod tests {
     #[test]
     fn session_failing_inside_decrypt_is_pushed_without_being_asked() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         let seen = record_events(&p.core_a);
         give_b_a_send_chain(&p);
 
         fail_session(&p.core_b, &p.device_id_a, &p.core_a, &p.device_id_b);
 
         assert_eq!(last_state(&seen), Some(SessionStateKind::Failed));
-        assert_eq!(seen.lock().unwrap().last().unwrap().peer_device_id, p.device_id_b);
+        assert_eq!(
+            seen.lock().unwrap().last().unwrap().peer_device_id,
+            p.device_id_b
+        );
     }
 
     #[test]
     fn subscribing_replays_the_current_state() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
 
         let seen = record_events(&p.core_a);
 
@@ -1660,7 +1778,12 @@ mod tests {
     #[test]
     fn ensure_session_does_not_reopen_a_failed_session() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
         fail_session(&p.core_b, &p.device_id_a, &p.core_a, &p.device_id_b);
 
@@ -1672,7 +1795,12 @@ mod tests {
     #[test]
     fn reset_reopens_a_failed_session_and_announces_it() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
         fail_session(&p.core_b, &p.device_id_a, &p.core_a, &p.device_id_b);
         let seen = record_events(&p.core_a);
@@ -1689,7 +1817,12 @@ mod tests {
     #[test]
     fn reset_leaves_a_healthy_session_alone() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         let seen = record_events(&p.core_a);
 
         let status = p.core_a.reset_session(p.device_id_b.clone()).unwrap();
@@ -1701,7 +1834,12 @@ mod tests {
     #[test]
     fn reset_returns_in_flight_text_to_the_queue() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         // "oi" fica `Sending` em `core_a`: cifrada, nunca marcada como enviada.
         let in_flight = give_b_a_send_chain(&p);
         fail_session(&p.core_b, &p.device_id_a, &p.core_a, &p.device_id_b);
@@ -1723,7 +1861,12 @@ mod tests {
     #[test]
     fn locking_announces_that_sessions_are_gone() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         let seen = record_events(&p.core_a);
 
         p.core_a.lock().unwrap();
@@ -1770,8 +1913,16 @@ mod tests {
     /// Escreve `body` e entrega ao par o que sair, junto com o que a fila
     /// soltar (textos devolvidos a ela por um reset) — o que o app faz com
     /// `seal_outgoing_text` e `flush_next_pending`.
-    fn deliver(from: &Core, from_peer: &[u8], to: &Core, to_peer: &[u8], body: &str) -> Vec<String> {
-        let sealed = from.seal_outgoing_text(from_peer.to_vec(), body.to_owned()).unwrap();
+    fn deliver(
+        from: &Core,
+        from_peer: &[u8],
+        to: &Core,
+        to_peer: &[u8],
+        body: &str,
+    ) -> Vec<String> {
+        let sealed = from
+            .seal_outgoing_text(from_peer.to_vec(), body.to_owned())
+            .unwrap();
         let mut out: Vec<Vec<u8>> = sealed.bytes.into_iter().collect();
         while let Some(m) = from.flush_next_pending(from_peer.to_vec()).unwrap() {
             if let Some(bytes) = m.bytes {
@@ -1779,7 +1930,11 @@ mod tests {
             }
         }
         out.into_iter()
-            .filter_map(|bytes| to.receive_incoming(to_peer.to_vec(), bytes).unwrap().message)
+            .filter_map(|bytes| {
+                to.receive_incoming(to_peer.to_vec(), bytes)
+                    .unwrap()
+                    .message
+            })
             .map(|m| m.body)
             .collect()
     }
@@ -1799,48 +1954,91 @@ mod tests {
     #[test]
     fn first_contact_through_receive_incoming_establishes_both() {
         let p = paired_pair();
-        let init = p.core_a.connect_signal(p.device_id_b.clone()).unwrap().unwrap();
+        let init = p
+            .core_a
+            .connect_signal(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, init, false);
 
-        assert_eq!(state(&p.core_a, &p.device_id_b), SessionStateKind::Established);
-        assert_eq!(state(&p.core_b, &p.device_id_a), SessionStateKind::Established);
+        assert_eq!(
+            state(&p.core_a, &p.device_id_b),
+            SessionStateKind::Established
+        );
+        assert_eq!(
+            state(&p.core_b, &p.device_id_a),
+            SessionStateKind::Established
+        );
         assert_talks(&p);
     }
 
     #[test]
     fn failed_initiator_reconnecting_alone_brings_both_back() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
         fail_session(&p.core_b, &p.device_id_a, &p.core_a, &p.device_id_b);
         let seen_b = record_events(&p.core_b);
 
         p.core_a.reset_session(p.device_id_b.clone()).unwrap();
-        let init = p.core_a.connect_signal(p.device_id_b.clone()).unwrap().unwrap();
+        let init = p
+            .core_a
+            .connect_signal(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, init, false);
 
-        assert_eq!(state(&p.core_a, &p.device_id_b), SessionStateKind::Established);
-        assert_eq!(state(&p.core_b, &p.device_id_a), SessionStateKind::Established);
+        assert_eq!(
+            state(&p.core_a, &p.device_id_b),
+            SessionStateKind::Established
+        );
+        assert_eq!(
+            state(&p.core_b, &p.device_id_a),
+            SessionStateKind::Established
+        );
         let last = seen_b.lock().unwrap().last().cloned().unwrap();
         assert_eq!(last.state, Some(SessionStateKind::Established));
-        assert_eq!(last.generation, 1, "o lado que não reabriu também avisa a troca");
+        assert_eq!(
+            last.generation, 1,
+            "o lado que não reabriu também avisa a troca"
+        );
         assert_talks(&p);
     }
 
     #[test]
     fn failed_responder_reconnecting_alone_brings_both_back() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
         fail_session(&p.core_a, &p.device_id_b, &p.core_b, &p.device_id_a);
         let seen_a = record_events(&p.core_a);
 
         p.core_b.reset_session(p.device_id_a.clone()).unwrap();
-        let signal = p.core_b.connect_signal(p.device_id_a.clone()).unwrap().unwrap();
+        let signal = p
+            .core_b
+            .connect_signal(p.device_id_a.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, signal, true);
 
-        assert_eq!(state(&p.core_a, &p.device_id_b), SessionStateKind::Established);
-        assert_eq!(state(&p.core_b, &p.device_id_a), SessionStateKind::Established);
+        assert_eq!(
+            state(&p.core_a, &p.device_id_b),
+            SessionStateKind::Established
+        );
+        assert_eq!(
+            state(&p.core_b, &p.device_id_a),
+            SessionStateKind::Established
+        );
         assert_eq!(seen_a.lock().unwrap().last().unwrap().generation, 1);
         assert_talks(&p);
     }
@@ -1848,13 +2046,22 @@ mod tests {
     #[test]
     fn initiator_restart_is_followed_by_the_peer() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
 
         // Trancar e destrancar descarta as sessões, como reiniciar o app.
         p.core_a.lock().unwrap();
         p.core_a.unlock().unwrap();
-        let init = p.core_a.connect_signal(p.device_id_b.clone()).unwrap().unwrap();
+        let init = p
+            .core_a
+            .connect_signal(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, init, false);
 
         assert_talks(&p);
@@ -1863,12 +2070,21 @@ mod tests {
     #[test]
     fn responder_restart_is_followed_by_the_peer() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
 
         p.core_b.lock().unwrap();
         p.core_b.unlock().unwrap();
-        let signal = p.core_b.connect_signal(p.device_id_a.clone()).unwrap().unwrap();
+        let signal = p
+            .core_b
+            .connect_signal(p.device_id_a.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, signal, true);
 
         assert_talks(&p);
@@ -1877,12 +2093,21 @@ mod tests {
     #[test]
     fn text_written_while_renewing_waits_and_goes_out_on_the_new_session() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
 
         p.core_b.lock().unwrap();
         p.core_b.unlock().unwrap();
-        let signal = p.core_b.connect_signal(p.device_id_a.clone()).unwrap().unwrap();
+        let signal = p
+            .core_b
+            .connect_signal(p.device_id_a.clone())
+            .unwrap()
+            .unwrap();
         let init = p
             .core_a
             .receive_incoming(p.device_id_b.clone(), signal)
@@ -1891,11 +2116,18 @@ mod tests {
             .unwrap();
 
         // A sessão de `a` continua `Established`, mas não cifra nada agora.
-        let held = p.core_a.seal_outgoing_text(p.device_id_b.clone(), "na fila".to_owned()).unwrap();
+        let held = p
+            .core_a
+            .seal_outgoing_text(p.device_id_b.clone(), "na fila".to_owned())
+            .unwrap();
         assert!(held.bytes.is_none());
 
         pump(&p, init, false);
-        let flushed = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap().unwrap();
+        let flushed = p
+            .core_a
+            .flush_next_pending(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         let got = p
             .core_b
             .receive_incoming(p.device_id_a.clone(), flushed.bytes.clone().unwrap())
@@ -1906,15 +2138,29 @@ mod tests {
     #[test]
     fn peer_reopening_marks_in_flight_text_unknown() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         give_b_a_send_chain(&p);
         // Cifrado e ainda não confirmado pelo transporte: fica `Sending`.
-        let in_flight = p.core_a.seal_outgoing_text(p.device_id_b.clone(), "voando".to_owned()).unwrap();
+        let in_flight = p
+            .core_a
+            .seal_outgoing_text(p.device_id_b.clone(), "voando".to_owned())
+            .unwrap();
 
         p.core_b.lock().unwrap();
         p.core_b.unlock().unwrap();
-        let signal = p.core_b.connect_signal(p.device_id_a.clone()).unwrap().unwrap();
-        p.core_a.receive_incoming(p.device_id_b.clone(), signal).unwrap();
+        let signal = p
+            .core_b
+            .connect_signal(p.device_id_a.clone())
+            .unwrap()
+            .unwrap();
+        p.core_a
+            .receive_incoming(p.device_id_b.clone(), signal)
+            .unwrap();
 
         let row = p
             .core_a
@@ -1931,18 +2177,27 @@ mod tests {
     fn watch_messages(core: &Core) -> SeenMessages {
         let seen: SeenMessages = Default::default();
         let sink_seen = Arc::clone(&seen);
-        core.set_message_event_sink(Box::new(move |e| sink_seen.lock().unwrap().push(e))).unwrap();
+        core.set_message_event_sink(Box::new(move |e| sink_seen.lock().unwrap().push(e)))
+            .unwrap();
         seen
     }
 
     #[test]
     fn sending_and_receiving_a_text_emit_added_for_the_right_peer() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
         let seen_a = watch_messages(&p.core_a);
         let seen_b = watch_messages(&p.core_b);
 
-        let sealed = p.core_a.seal_outgoing_text(p.device_id_b.clone(), "oi".to_string()).unwrap();
+        let sealed = p
+            .core_a
+            .seal_outgoing_text(p.device_id_b.clone(), "oi".to_string())
+            .unwrap();
         p.core_b
             .decrypt_incoming(p.device_id_a.clone(), sealed.bytes.clone().unwrap())
             .unwrap();
@@ -1960,22 +2215,39 @@ mod tests {
     #[test]
     fn get_message_returns_the_row_the_event_pointed_at() {
         let p = paired_pair();
-        establish(&p.core_a, p.device_id_a.clone(), &p.core_b, p.device_id_b.clone());
-        let sealed = p.core_a.seal_outgoing_text(p.device_id_b.clone(), "oi".to_string()).unwrap();
+        establish(
+            &p.core_a,
+            p.device_id_a.clone(),
+            &p.core_b,
+            p.device_id_b.clone(),
+        );
+        let sealed = p
+            .core_a
+            .seal_outgoing_text(p.device_id_b.clone(), "oi".to_string())
+            .unwrap();
 
         let message = p.core_a.get_message(sealed.message_id).unwrap().unwrap();
         assert_eq!(message.body, "oi");
-        assert!(p.core_a.get_message(sealed.message_id + 50).unwrap().is_none());
+        assert!(p
+            .core_a
+            .get_message(sealed.message_id + 50)
+            .unwrap()
+            .is_none());
 
         p.core_a.lock().unwrap();
-        assert!(matches!(p.core_a.get_message(sealed.message_id), Err(FfiError::Locked)));
+        assert!(matches!(
+            p.core_a.get_message(sealed.message_id),
+            Err(FfiError::Locked)
+        ));
     }
 
     #[test]
     fn expiry_thread_sweeps_a_due_key_without_any_call_from_dart() {
         let p = paired_pair();
         let id_b: [u8; 16] = p.device_id_b.clone().try_into().unwrap();
-        p.core_a.set_ephemeral_ttl(p.device_id_b.clone(), 60).unwrap();
+        p.core_a
+            .set_ephemeral_ttl(p.device_id_b.clone(), 60)
+            .unwrap();
         // Criada em 1000: venceu há muito, mas a Core só descobre pela thread.
         let message_id = p
             .core_a
@@ -1989,14 +2261,25 @@ mod tests {
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
-            if seen.lock().unwrap().iter().any(|e| e.kind == MessageEventKind::KeyExpired) {
+            if seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e.kind == MessageEventKind::KeyExpired)
+            {
                 break;
             }
-            assert!(std::time::Instant::now() < deadline, "a thread não varreu a tempo");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "a thread não varreu a tempo"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let events = seen.lock().unwrap();
-        let expired: Vec<_> = events.iter().filter(|e| e.kind == MessageEventKind::KeyExpired).collect();
+        let expired: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == MessageEventKind::KeyExpired)
+            .collect();
         assert_eq!(expired.len(), 1);
         assert_eq!(expired[0].message_id, message_id);
         assert_eq!(expired[0].peer_device_id, p.device_id_b);
@@ -2010,11 +2293,19 @@ mod tests {
                 .seal_outgoing_text(p.device_id_b.clone(), format!("msg-{i}"))
                 .unwrap();
         }
-        let init = p.core_a.connect_signal(p.device_id_b.clone()).unwrap().unwrap();
+        let init = p
+            .core_a
+            .connect_signal(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, init, false);
 
         // Entrega a 1ª linha; na 2ª, o envio falha no fio e volta para a fila.
-        let first = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap().unwrap();
+        let first = p
+            .core_a
+            .flush_next_pending(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         let recv0 = p
             .core_b
             .receive_incoming(p.device_id_a.clone(), first.bytes.unwrap())
@@ -2024,7 +2315,11 @@ mod tests {
         assert_eq!(recv0.body, "msg-0");
         p.core_a.mark_message_sent(first.message_id).unwrap();
 
-        let second = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap().unwrap();
+        let second = p
+            .core_a
+            .flush_next_pending(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         assert!(second.bytes.is_some());
         // Simula queda do transporte antes de o par receber `second`: só essa
         // linha volta a `Pending`; as 3 seguintes nunca foram seladas.
@@ -2053,7 +2348,13 @@ mod tests {
 
         assert_eq!(bodies, vec!["msg-0", "msg-1", "msg-2", "msg-3", "msg-4"]);
         let id_a: [u8; 16] = p.device_id_a.clone().try_into().unwrap();
-        let skipped = p.core_b.lock_sessions().unwrap().get(&id_a).unwrap().skipped_keys_len();
+        let skipped = p
+            .core_b
+            .lock_sessions()
+            .unwrap()
+            .get(&id_a)
+            .unwrap()
+            .skipped_keys_len();
         assert_eq!(
             skipped, 1,
             "só a 1 linha perdida no fio poderia gerar chave pulada; gerou {skipped}"
@@ -2068,13 +2369,20 @@ mod tests {
                 .seal_outgoing_text(p.device_id_b.clone(), format!("msg-{i}"))
                 .unwrap();
         }
-        let init = p.core_a.connect_signal(p.device_id_b.clone()).unwrap().unwrap();
+        let init = p
+            .core_a
+            .connect_signal(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, init, false);
 
         p.core_a.store.set_fail_mark_sending_for_test(true).unwrap();
         let err = p.core_a.flush_next_pending(p.device_id_b.clone());
         assert_eq!(err, Err(FfiError::StoreFailure));
-        p.core_a.store.set_fail_mark_sending_for_test(false).unwrap();
+        p.core_a
+            .store
+            .set_fail_mark_sending_for_test(false)
+            .unwrap();
 
         let mut bodies = Vec::new();
         while let Some(next) = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap() {
@@ -2090,14 +2398,27 @@ mod tests {
 
         assert_eq!(bodies, vec!["msg-0", "msg-1"]);
         let id_a: [u8; 16] = p.device_id_a.clone().try_into().unwrap();
-        let skipped = p.core_b.lock_sessions().unwrap().get(&id_a).unwrap().skipped_keys_len();
-        assert_eq!(skipped, 0, "falha de banco não deve queimar contador do ratchet");
+        let skipped = p
+            .core_b
+            .lock_sessions()
+            .unwrap()
+            .get(&id_a)
+            .unwrap()
+            .skipped_keys_len();
+        assert_eq!(
+            skipped, 0,
+            "falha de banco não deve queimar contador do ratchet"
+        );
     }
 
     #[test]
     fn seal_outgoing_text_does_not_burn_counter_when_mark_sending_fails() {
         let p = paired_pair();
-        let init = p.core_a.connect_signal(p.device_id_b.clone()).unwrap().unwrap();
+        let init = p
+            .core_a
+            .connect_signal(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         pump(&p, init, false);
 
         p.core_a.store.set_fail_mark_sending_for_test(true).unwrap();
@@ -2106,9 +2427,16 @@ mod tests {
             .seal_outgoing_text(p.device_id_b.clone(), "falhou no banco".to_string())
             .unwrap();
         assert!(sealed.bytes.is_none());
-        p.core_a.store.set_fail_mark_sending_for_test(false).unwrap();
+        p.core_a
+            .store
+            .set_fail_mark_sending_for_test(false)
+            .unwrap();
 
-        let flushed = p.core_a.flush_next_pending(p.device_id_b.clone()).unwrap().unwrap();
+        let flushed = p
+            .core_a
+            .flush_next_pending(p.device_id_b.clone())
+            .unwrap()
+            .unwrap();
         let received = p
             .core_b
             .receive_incoming(p.device_id_a.clone(), flushed.bytes.unwrap())
@@ -2118,15 +2446,26 @@ mod tests {
         assert_eq!(received.body, "falhou no banco");
 
         let id_a: [u8; 16] = p.device_id_a.clone().try_into().unwrap();
-        let skipped = p.core_b.lock_sessions().unwrap().get(&id_a).unwrap().skipped_keys_len();
-        assert_eq!(skipped, 0, "falha de banco em seal_outgoing_text não deve queimar contador");
+        let skipped = p
+            .core_b
+            .lock_sessions()
+            .unwrap()
+            .get(&id_a)
+            .unwrap()
+            .skipped_keys_len();
+        assert_eq!(
+            skipped, 0,
+            "falha de banco em seal_outgoing_text não deve queimar contador"
+        );
     }
 
     #[test]
     fn expiry_thread_waits_while_locked_and_sweeps_after_unlock() {
         let p = paired_pair();
         let id_b: [u8; 16] = p.device_id_b.clone().try_into().unwrap();
-        p.core_a.set_ephemeral_ttl(p.device_id_b.clone(), 60).unwrap();
+        p.core_a
+            .set_ephemeral_ttl(p.device_id_b.clone(), 60)
+            .unwrap();
         p.core_a
             .store
             .insert_incoming_message(&id_b, PacketType::MsgText, "segredo", 1000)
@@ -2140,8 +2479,16 @@ mod tests {
         p.core_a.unlock().unwrap();
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !seen.lock().unwrap().iter().any(|e| e.kind == MessageEventKind::KeyExpired) {
-            assert!(std::time::Instant::now() < deadline, "a thread não retomou depois do desbloqueio");
+        while !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e.kind == MessageEventKind::KeyExpired)
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "a thread não retomou depois do desbloqueio"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }

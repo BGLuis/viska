@@ -391,7 +391,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn full_handshake_produces_same_root_on_both_sides() {
         let (alice, bob) = pair();
@@ -468,7 +467,10 @@ mod tests {
         let (alice, bob) = pair();
         let (initiator, init) = Initiator::start(&alice, &bob.public()).unwrap();
         let (_, resp) = respond(&bob, &alice.public(), &init).unwrap();
-        let correct_root = clone_initiator(&initiator).finish(&alice, &resp).unwrap().root;
+        let correct_root = clone_initiator(&initiator)
+            .finish(&alice, &resp)
+            .unwrap()
+            .root;
 
         for index in 0..RESP_LEN {
             for bit in 0..8u8 {
@@ -627,4 +629,3 @@ mod tests {
         assert_eq!(resp.len(), Suite::V1.resp_len());
     }
 }
-

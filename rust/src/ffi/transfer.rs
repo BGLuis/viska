@@ -91,18 +91,19 @@ use crate::ffi::core::Core;
 use crate::ffi::error::FfiError;
 use crate::ffi::transfer_handles::{can_seal_now, OutgoingHandle, TransferHandle};
 use crate::ffi::types::{
-    FileOfferDto, IngestedChunkDto, QueuedTransferDto, SealedNoticeDto, SendAudioStartedDto, SendFileStartedDto,
-    TransferEventDto, TransferEventKind, TransferProgressDto,
+    FileOfferDto, IngestedChunkDto, QueuedTransferDto, SealedNoticeDto, SendAudioStartedDto,
+    SendFileStartedDto, TransferEventDto, TransferEventKind, TransferProgressDto,
 };
 use crate::frb_generated::StreamSink;
 use crate::transfer_events::TransferEventSink;
 use viska_proto::crypto::identity::DEVICE_ID_LEN;
-use viska_proto::file::manifest::{self, Manifest, FILE_ID_LEN, LAN_SYMBOL_SIZE, MAX_BLOCK_SYMBOLS};
+use viska_proto::file::manifest::{
+    self, Manifest, FILE_ID_LEN, LAN_SYMBOL_SIZE, MAX_BLOCK_SYMBOLS,
+};
 use viska_proto::file::outgoing;
 use viska_proto::file::staging;
 use viska_proto::file::transfer::{
-    self, FileFeedback, ReceiveTransfer, TransferKind, TransferProgress,
-    TRANSFER_SECRET_LEN,
+    self, FileFeedback, ReceiveTransfer, TransferKind, TransferProgress, TRANSFER_SECRET_LEN,
 };
 use viska_proto::store::transfers::{Direction, EndNotice};
 use viska_proto::wire::packet_type::PacketType;
@@ -111,12 +112,19 @@ use viska_proto::wire::transport::Transport;
 /// Sela o `FILE_REJECT` de `file_id`, ou `None` sem sessão estabelecida ou se
 /// selar falhar. Recusa e bloqueio passam por aqui para o emissor não poder
 /// distinguir um do outro (§7.7 item 1).
-pub(super) fn seal_file_reject(session: &mut viska_proto::session::Session, file_id: &[u8; FILE_ID_LEN]) -> Option<Vec<u8>> {
+pub(super) fn seal_file_reject(
+    session: &mut viska_proto::session::Session,
+    file_id: &[u8; FILE_ID_LEN],
+) -> Option<Vec<u8>> {
     if !session.is_established() {
         return None;
     }
     session
-        .encrypt_outgoing(PacketType::FileReject, file_id.to_vec(), Transport::DataChannel)
+        .encrypt_outgoing(
+            PacketType::FileReject,
+            file_id.to_vec(),
+            Transport::DataChannel,
+        )
         .ok()
 }
 
@@ -250,7 +258,13 @@ impl Core {
             .ok_or(FfiError::Internal)?
             .to_owned();
 
-        let started = self.start_send(peer_device_id, file_path, use_lan, TransferKind::File, |_| file_name)?;
+        let started = self.start_send(
+            peer_device_id,
+            file_path,
+            use_lan,
+            TransferKind::File,
+            |_| file_name,
+        )?;
 
         Ok(SendFileStartedDto {
             file_id: started.file_id.to_vec(),
@@ -275,8 +289,13 @@ impl Core {
         audio_path: String,
         use_lan: bool,
     ) -> Result<SendAudioStartedDto, FfiError> {
-        let started =
-            self.start_send(peer_device_id, audio_path, use_lan, TransferKind::Audio, |file_id| hex::encode(file_id))?;
+        let started = self.start_send(
+            peer_device_id,
+            audio_path,
+            use_lan,
+            TransferKind::Audio,
+            |file_id| hex::encode(file_id),
+        )?;
 
         Ok(SendAudioStartedDto {
             file_id: started.file_id.to_vec(),
@@ -302,25 +321,45 @@ impl Core {
 
         // Sem sessão não há como oferecer; checar antes de copiar poupa a
         // leitura inteira do arquivo. A sessão é conferida de novo ao selar.
-        if !self.lock_sessions()?.get(&device_id).is_some_and(can_seal_now) {
+        if !self
+            .lock_sessions()?
+            .get(&device_id)
+            .is_some_and(can_seal_now)
+        {
             return Err(FfiError::NoActiveSession);
         }
 
-        let staged = self.stage_send(&device_id, &file_path, use_lan, kind, message_body, |manifest, secret| {
-            let mut sessions = self.lock_sessions()?;
-            let session = sessions.get_mut(&device_id).ok_or(FfiError::NoActiveSession)?;
-            if !session.is_established() {
-                return Err(FfiError::NoActiveSession);
-            }
-            let body = transfer::encode_metadata_body(kind, secret, manifest)?;
-            let sealed = session.encrypt_outgoing(PacketType::FileMetadata, body, Transport::DataChannel)?;
-            Ok(Some((sealed, session.generation())))
-        })?;
+        let staged = self.stage_send(
+            &device_id,
+            &file_path,
+            use_lan,
+            kind,
+            message_body,
+            |manifest, secret| {
+                let mut sessions = self.lock_sessions()?;
+                let session = sessions
+                    .get_mut(&device_id)
+                    .ok_or(FfiError::NoActiveSession)?;
+                if !session.is_established() {
+                    return Err(FfiError::NoActiveSession);
+                }
+                let body = transfer::encode_metadata_body(kind, secret, manifest)?;
+                let sealed = session.encrypt_outgoing(
+                    PacketType::FileMetadata,
+                    body,
+                    Transport::DataChannel,
+                )?;
+                Ok(Some((sealed, session.generation())))
+            },
+        )?;
 
         // A linha existe: daqui em diante a cópia é dela, e quem a apaga é o fim
         // da transferência ou o prazo de retenção.
         // `seal` de `start_send` sempre devolve a oferta; `None` seria um defeito.
-        let StagedOffer { sealed_metadata, handle } = staged.offer.ok_or(FfiError::Internal)?;
+        let StagedOffer {
+            sealed_metadata,
+            handle,
+        } = staged.offer.ok_or(FfiError::Internal)?;
         if !self.install_handle(staged.file_id, TransferHandle::Send(handle), None)? {
             // A Core trancou durante a cópia: a linha e a cópia ficam, e o envio
             // retoma depois do desbloqueio.
@@ -354,7 +393,13 @@ impl Core {
             .and_then(|n| n.to_str())
             .ok_or(FfiError::Internal)?
             .to_owned();
-        self.queue_send(peer_device_id, file_path, use_lan, TransferKind::File, |_| file_name)
+        self.queue_send(
+            peer_device_id,
+            file_path,
+            use_lan,
+            TransferKind::File,
+            |_| file_name,
+        )
     }
 
     /// Como [`Core::queue_send_file`], para uma nota de voz já sanitizada (ver
@@ -366,9 +411,13 @@ impl Core {
         audio_path: String,
         use_lan: bool,
     ) -> Result<QueuedTransferDto, FfiError> {
-        self.queue_send(peer_device_id, audio_path, use_lan, TransferKind::Audio, |file_id| {
-            hex::encode(file_id)
-        })
+        self.queue_send(
+            peer_device_id,
+            audio_path,
+            use_lan,
+            TransferKind::Audio,
+            |file_id| hex::encode(file_id),
+        )
     }
 
     fn queue_send(
@@ -389,7 +438,14 @@ impl Core {
         if self.store.count_unanswered_sending_transfers(&device_id)? >= MAX_QUEUED_TRANSFERS {
             return Err(FfiError::QueueFull);
         }
-        let staged = self.stage_send(&device_id, &file_path, use_lan, kind, message_body, |_, _| Ok(None))?;
+        let staged = self.stage_send(
+            &device_id,
+            &file_path,
+            use_lan,
+            kind,
+            message_body,
+            |_, _| Ok(None),
+        )?;
         Ok(QueuedTransferDto {
             file_id: staged.file_id.to_vec(),
             message_id: staged.message_id,
@@ -407,7 +463,10 @@ impl Core {
         use_lan: bool,
         kind: TransferKind,
         message_body: impl FnOnce(&[u8; FILE_ID_LEN]) -> String,
-        seal: impl FnOnce(&Manifest, &[u8; TRANSFER_SECRET_LEN]) -> Result<Option<(Vec<u8>, u32)>, FfiError>,
+        seal: impl FnOnce(
+            &Manifest,
+            &[u8; TRANSFER_SECRET_LEN],
+        ) -> Result<Option<(Vec<u8>, u32)>, FfiError>,
     ) -> Result<StagedSend, FfiError> {
         let symbol_size: u16 = if use_lan {
             LAN_SYMBOL_SIZE
@@ -437,7 +496,8 @@ impl Core {
         let (merkle_root, file_size) =
             outgoing::stage_outgoing_copy(source, &self.outgoing_dir, file_id, &*transfer_secret)?;
         let block_bytes = symbol_size as u64 * block_symbols as u64;
-        let source_blocks = u32::try_from(file_size.div_ceil(block_bytes)).map_err(|_| FfiError::Internal)?;
+        let source_blocks =
+            u32::try_from(file_size.div_ceil(block_bytes)).map_err(|_| FfiError::Internal)?;
 
         let manifest = Manifest {
             file_id,
@@ -451,7 +511,11 @@ impl Core {
 
         let sealed = seal(&manifest, &transfer_secret)?;
         let reader = match sealed {
-            Some(_) => Some(outgoing::read_outgoing_copy(&self.outgoing_dir, &manifest, &*transfer_secret)?),
+            Some(_) => Some(outgoing::read_outgoing_copy(
+                &self.outgoing_dir,
+                &manifest,
+                &*transfer_secret,
+            )?),
             None => None,
         };
 
@@ -464,9 +528,12 @@ impl Core {
             TransferKind::File => PacketType::FileMetadata,
             TransferKind::Audio => PacketType::AudioChunk,
         };
-        let message_id =
-            self.store
-                .insert_pending_message(device_id, packet_type, &message_body(&file_id), created_at)?;
+        let message_id = self.store.insert_pending_message(
+            device_id,
+            packet_type,
+            &message_body(&file_id),
+            created_at,
+        )?;
         if let Err(err) = self.store.set_message_file_id(message_id, &file_id) {
             // Sem a ligação, nada expiraria a mensagem: ficaria "Na fila" para sempre.
             let _ = self.store.mark_message_failed(message_id);
@@ -491,11 +558,22 @@ impl Core {
         let offer = match (sealed, reader) {
             (Some((sealed_metadata, generation)), Some(reader)) => Some(StagedOffer {
                 sealed_metadata,
-                handle: OutgoingHandle::new(manifest, kind, &*transfer_secret, reader, generation, false),
+                handle: OutgoingHandle::new(
+                    manifest,
+                    kind,
+                    &*transfer_secret,
+                    reader,
+                    generation,
+                    false,
+                ),
             }),
             _ => None,
         };
-        Ok(StagedSend { file_id, message_id, offer })
+        Ok(StagedSend {
+            file_id,
+            message_id,
+            offer,
+        })
     }
 
     /// Próximo pacote a mandar no canal `file` do WebRTC — já selado com
@@ -519,14 +597,19 @@ impl Core {
 
     /// Progresso de uma transferência conhecida, de qualquer lado (arquivo
     /// ou áudio) — `None` se `file_id` não corresponde a nada em andamento.
-    pub fn transfer_progress(&self, file_id: Vec<u8>) -> Result<Option<TransferProgressDto>, FfiError> {
+    pub fn transfer_progress(
+        &self,
+        file_id: Vec<u8>,
+    ) -> Result<Option<TransferProgressDto>, FfiError> {
         // Mesmo motivo de `next_outgoing_wire_chunk`: `None` trancada seria lido
         // como transferência terminada.
         self.ensure_not_locked()?;
         let file_id = to_file_id(file_id)?;
         let transfers = self.lock_transfers()?;
         Ok(match transfers.get(&file_id) {
-            Some(TransferHandle::Send(send)) => Some(progress_dto(send.transfer.progress(), !send.answered)),
+            Some(TransferHandle::Send(send)) => {
+                Some(progress_dto(send.transfer.progress(), !send.answered))
+            }
             Some(TransferHandle::Receive(recv)) => Some(progress_dto(recv.progress(), false)),
             None => None,
         })
@@ -536,12 +619,18 @@ impl Core {
     /// para a UI listar e (por ora, automaticamente — ver doc do módulo)
     /// já em recebimento. Só `kind = File`; ver
     /// [`Core::pending_audio_offers`] para notas de voz.
-    pub fn pending_file_offers(&self, peer_device_id: Vec<u8>) -> Result<Vec<FileOfferDto>, FfiError> {
+    pub fn pending_file_offers(
+        &self,
+        peer_device_id: Vec<u8>,
+    ) -> Result<Vec<FileOfferDto>, FfiError> {
         self.pending_offers(peer_device_id, TransferKind::File)
     }
 
     /// Como [`Core::pending_file_offers`], só `kind = Audio` (Fase 5, D16).
-    pub fn pending_audio_offers(&self, peer_device_id: Vec<u8>) -> Result<Vec<FileOfferDto>, FfiError> {
+    pub fn pending_audio_offers(
+        &self,
+        peer_device_id: Vec<u8>,
+    ) -> Result<Vec<FileOfferDto>, FfiError> {
         self.pending_offers(peer_device_id, TransferKind::Audio)
     }
 
@@ -634,7 +723,12 @@ impl Core {
         file_id: Vec<u8>,
         destination_path: String,
     ) -> Result<Option<Vec<u8>>, FfiError> {
-        self.finish_receive(peer_device_id, file_id, destination_path, TransferKind::File)
+        self.finish_receive(
+            peer_device_id,
+            file_id,
+            destination_path,
+            TransferKind::File,
+        )
     }
 
     /// Como [`Core::finish_receive_file`] — `destination_path` recebe o
@@ -647,7 +741,12 @@ impl Core {
         file_id: Vec<u8>,
         destination_path: String,
     ) -> Result<Option<Vec<u8>>, FfiError> {
-        self.finish_receive(peer_device_id, file_id, destination_path, TransferKind::Audio)
+        self.finish_receive(
+            peer_device_id,
+            file_id,
+            destination_path,
+            TransferKind::Audio,
+        )
     }
 
     /// Gera o pacote `FILE_FEEDBACK` (0x22) selado pela sessão para o `file_id`
@@ -700,7 +799,10 @@ impl Core {
         let file_id = to_file_id(file_id)?;
         // Um arquivo fechado como nota de voz seria lido inteiro para a memória e
         // apagado; o tipo vem do `FILE_METADATA`, não de quem chama.
-        let stored = self.store.find_file_transfer(&file_id)?.ok_or(FfiError::Internal)?;
+        let stored = self
+            .store
+            .find_file_transfer(&file_id)?
+            .ok_or(FfiError::Internal)?;
         if stored.kind != kind || stored.direction != Direction::Receiving {
             return Err(FfiError::Internal);
         }
@@ -749,7 +851,11 @@ impl Core {
             .filter(|session| can_seal_now(session))
             .and_then(|session| {
                 session
-                    .encrypt_outgoing(PacketType::FileComplete, complete.encode(), Transport::DataChannel)
+                    .encrypt_outgoing(
+                        PacketType::FileComplete,
+                        complete.encode(),
+                        Transport::DataChannel,
+                    )
                     .ok()
             }))
     }
@@ -824,9 +930,10 @@ impl Core {
         let cancelled = {
             let transfers = self.lock_transfers()?;
             let claims = self.lock_claims()?;
-            self.store.cancel_queued_transfer_if(message_id, |file_id| {
-                !transfers.contains_key(file_id) && !claims.contains(file_id)
-            })?
+            self.store
+                .cancel_queued_transfer_if(message_id, |file_id| {
+                    !transfers.contains_key(file_id) && !claims.contains(file_id)
+                })?
         };
         if let Some(file_id) = cancelled {
             let _ = std::fs::remove_file(staging::staging_path(&self.outgoing_dir, &file_id));
@@ -848,7 +955,8 @@ impl Core {
     pub(super) fn seal_lock_notices(&self) -> Vec<SealedNoticeDto> {
         // Mutex envenenado: `lock()` zera tudo logo depois, então o aviso se perde
         // sem rastro. Aceitável num melhor esforço; o prazo do emissor cobre.
-        let (Ok(offers), Ok(mut sessions)) = (self.lock_unconfirmed_offers(), self.lock_sessions()) else {
+        let (Ok(offers), Ok(mut sessions)) = (self.lock_unconfirmed_offers(), self.lock_sessions())
+        else {
             return Vec::new();
         };
         offers
@@ -866,9 +974,13 @@ impl Core {
 
     pub(super) fn lock_unconfirmed_offers(
         &self,
-    ) -> Result<std::sync::MutexGuard<'_, std::collections::HashMap<[u8; FILE_ID_LEN], UnconfirmedOffer>>, FfiError>
-    {
-        self.unconfirmed_offers.lock().map_err(|_| FfiError::Internal)
+    ) -> Result<
+        std::sync::MutexGuard<'_, std::collections::HashMap<[u8; FILE_ID_LEN], UnconfirmedOffer>>,
+        FfiError,
+    > {
+        self.unconfirmed_offers
+            .lock()
+            .map_err(|_| FfiError::Internal)
     }
 
     /// Passa a receber os eventos de oferta de arquivo, a partir das ofertas já
@@ -888,11 +1000,18 @@ impl Core {
     /// que os testes observem os eventos sem subir a ponte.
     pub(crate) fn set_transfer_event_sink(&self, sink: TransferEventSink) -> Result<(), FfiError> {
         let offers = self.lock_unconfirmed_offers()?;
-        let mut events = self.transfer_events.lock().map_err(|_| FfiError::Internal)?;
+        let mut events = self
+            .transfer_events
+            .lock()
+            .map_err(|_| FfiError::Internal)?;
         events.set_sink(
             sink,
             offers.iter().map(|(file_id, offer)| {
-                offer_event(TransferEventKind::OfferAppeared, offer.contact_device_id, *file_id)
+                offer_event(
+                    TransferEventKind::OfferAppeared,
+                    offer.contact_device_id,
+                    *file_id,
+                )
             }),
         );
         Ok(())
@@ -900,9 +1019,17 @@ impl Core {
 
     /// Avisa quem bombeia o envio de `file_id` que vale reconsultar o emissor.
     /// Não toma `unconfirmed_offers`: o sinal não depende de nenhuma oferta.
-    pub(super) fn emit_chunk_released(&self, contact: [u8; DEVICE_ID_LEN], file_id: [u8; FILE_ID_LEN]) {
+    pub(super) fn emit_chunk_released(
+        &self,
+        contact: [u8; DEVICE_ID_LEN],
+        file_id: [u8; FILE_ID_LEN],
+    ) {
         if let Ok(events) = self.transfer_events.lock() {
-            events.emit(offer_event(TransferEventKind::ChunkReleased, contact, file_id));
+            events.emit(offer_event(
+                TransferEventKind::ChunkReleased,
+                contact,
+                file_id,
+            ));
         }
     }
 
@@ -928,7 +1055,11 @@ impl Core {
         let mut offers = self.lock_unconfirmed_offers()?;
         let removed = offers.remove(file_id);
         if let Some(offer) = &removed {
-            self.emit_offer_event(TransferEventKind::OfferGone, offer.contact_device_id, *file_id);
+            self.emit_offer_event(
+                TransferEventKind::OfferGone,
+                offer.contact_device_id,
+                *file_id,
+            );
         }
         Ok(removed)
     }
@@ -937,7 +1068,11 @@ impl Core {
     pub(super) fn clear_unconfirmed_offers(&self) -> Result<(), FfiError> {
         let mut offers = self.lock_unconfirmed_offers()?;
         for (file_id, offer) in offers.drain() {
-            self.emit_offer_event(TransferEventKind::OfferGone, offer.contact_device_id, file_id);
+            self.emit_offer_event(
+                TransferEventKind::OfferGone,
+                offer.contact_device_id,
+                file_id,
+            );
         }
         Ok(())
     }
@@ -1046,7 +1181,8 @@ impl Core {
         // O staging vem antes do banco: uma falha aqui não deixa linha em
         // `file_transfers`, que impediria o novo aceite por conflito de chave.
         // Tentar de novo trunca o arquivo, e `sweep_orphaned` recolhe o que sobrar.
-        let receive = ReceiveTransfer::start(manifest.clone(), kind, transfer_secret, &self.staging_dir)?;
+        let receive =
+            ReceiveTransfer::start(manifest.clone(), kind, transfer_secret, &self.staging_dir)?;
 
         self.store.insert_file_transfer(
             &manifest.file_id,
@@ -1065,13 +1201,23 @@ impl Core {
             TransferKind::Audio => (PacketType::AudioChunk, hex::encode(manifest.file_id)),
             TransferKind::File => (
                 PacketType::FileMetadata,
-                manifest::decrypt_name(transfer_secret, &manifest.file_id, &manifest.name_encrypted)?,
+                manifest::decrypt_name(
+                    transfer_secret,
+                    &manifest.file_id,
+                    &manifest.name_encrypted,
+                )?,
             ),
         };
-        let message_id = self.store.insert_incoming_message(&contact_device_id, packet_type, &body, received_at)?;
+        let message_id = self.store.insert_incoming_message(
+            &contact_device_id,
+            packet_type,
+            &body,
+            received_at,
+        )?;
         // Sem a ligação, o recebimento não se deixa cancelar pela conversa nem
         // vira falha quando o emissor desiste.
-        self.store.set_message_file_id(message_id, &manifest.file_id)?;
+        self.store
+            .set_message_file_id(message_id, &manifest.file_id)?;
 
         if !self.install_handle(manifest.file_id, TransferHandle::Receive(receive), None)? {
             return Err(FfiError::Locked);
@@ -1108,7 +1254,11 @@ impl Core {
         // Valida o nome antes de reter ou gravar qualquer coisa: uma oferta cujo
         // nome não decifra nunca poderia ser listada nem recusada, e ocuparia
         // uma das vagas do contato.
-        manifest::decrypt_name(&*transfer_secret, &manifest.file_id, &manifest.name_encrypted)?;
+        manifest::decrypt_name(
+            &*transfer_secret,
+            &manifest.file_id,
+            &manifest.name_encrypted,
+        )?;
 
         let auto_accept_limit = self.auto_accept_file_size_limit()?;
         if manifest.file_size > auto_accept_limit {
@@ -1240,7 +1390,11 @@ fn offer_event(
     contact: [u8; DEVICE_ID_LEN],
     file_id: [u8; FILE_ID_LEN],
 ) -> TransferEventDto {
-    TransferEventDto { peer_device_id: contact.to_vec(), file_id: file_id.to_vec(), kind }
+    TransferEventDto {
+        peer_device_id: contact.to_vec(),
+        file_id: file_id.to_vec(),
+        kind,
+    }
 }
 
 #[cfg(test)]
@@ -1297,9 +1451,16 @@ pub(super) mod tests {
             std::mem::swap(&mut pair._dir_a, &mut pair._dir_b);
         }
 
-        let status_a = pair.core_a.ensure_session(pair.device_id_b.clone()).unwrap();
-        pair.core_b.ensure_session(pair.device_id_a.clone()).unwrap();
-        let init = status_a.outgoing_handshake.expect("core_a é sempre iniciadora");
+        let status_a = pair
+            .core_a
+            .ensure_session(pair.device_id_b.clone())
+            .unwrap();
+        pair.core_b
+            .ensure_session(pair.device_id_a.clone())
+            .unwrap();
+        let init = status_a
+            .outgoing_handshake
+            .expect("core_a é sempre iniciadora");
         let resp = pair
             .core_b
             .feed_handshake(pair.device_id_a.clone(), init)
@@ -1402,7 +1563,10 @@ pub(super) mod tests {
         }
 
         let expected_symbols = original.len().div_ceil(LAN_SYMBOL_SIZE as usize) as u32;
-        assert_eq!(symbols_sent, expected_symbols, "sem símbolos de reparo na LAN");
+        assert_eq!(
+            symbols_sent, expected_symbols,
+            "sem símbolos de reparo na LAN"
+        );
 
         let dst_path = dir_dst.path().join("lan-recebido.bin");
         pair.core_b
@@ -1444,9 +1608,15 @@ pub(super) mod tests {
             .core_b
             .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata)
             .unwrap();
-        assert!(opened.is_none(), "FILE_METADATA nunca produz IncomingMessageDto");
+        assert!(
+            opened.is_none(),
+            "FILE_METADATA nunca produz IncomingMessageDto"
+        );
 
-        let offers = pair.core_b.pending_file_offers(pair.device_id_a.clone()).unwrap();
+        let offers = pair
+            .core_b
+            .pending_file_offers(pair.device_id_a.clone())
+            .unwrap();
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].file_id, started.file_id);
         assert_eq!(offers[0].name, "original.bin");
@@ -1489,7 +1659,10 @@ pub(super) mod tests {
             .transfer_progress(started.file_id.clone())
             .unwrap()
             .unwrap();
-        assert!(progress.is_complete, "transferência não completou dentro do limite de iterações");
+        assert!(
+            progress.is_complete,
+            "transferência não completou dentro do limite de iterações"
+        );
 
         let dst_path = dir_dst.path().join("recebido.bin");
         let sealed_complete = pair
@@ -1573,7 +1746,12 @@ pub(super) mod tests {
         let original_stream = opus_real_stream(5);
         let gravado_ogg = viska_proto::file::opus_container::rebuild_container(&original_stream);
         let gravado_path = write_temp_file(&dir_src, "gravado.ogg", &gravado_ogg);
-        let sanitizado_path = dir_src.path().join("sanitizado.viska-audio").to_str().unwrap().to_owned();
+        let sanitizado_path = dir_src
+            .path()
+            .join("sanitizado.viska-audio")
+            .to_str()
+            .unwrap()
+            .to_owned();
 
         pair.core_a
             .sanitize_and_stage_audio(gravado_path, sanitizado_path.clone())
@@ -1598,7 +1776,10 @@ pub(super) mod tests {
         assert_eq!(sender_timeline[0].id, started.message_id);
         assert_eq!(sender_timeline[0].kind, MessageKindDto::VoiceNote);
         assert_eq!(sender_timeline[0].delivery_state, DeliveryStateDto::Pending);
-        assert_eq!(sender_timeline[0].audio_file_id.as_deref(), Some(started.file_id.as_slice()));
+        assert_eq!(
+            sender_timeline[0].audio_file_id.as_deref(),
+            Some(started.file_id.as_slice())
+        );
 
         pair.core_b
             .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata)
@@ -1609,18 +1790,37 @@ pub(super) mod tests {
         let receiver_timeline = pair.core_b.list_messages(pair.device_id_a.clone()).unwrap();
         assert_eq!(receiver_timeline.len(), 1);
         assert_eq!(receiver_timeline[0].kind, MessageKindDto::VoiceNote);
-        assert_eq!(receiver_timeline[0].delivery_state, DeliveryStateDto::Delivered);
-        assert_eq!(receiver_timeline[0].audio_file_id.as_deref(), Some(started.file_id.as_slice()));
+        assert_eq!(
+            receiver_timeline[0].delivery_state,
+            DeliveryStateDto::Delivered
+        );
+        assert_eq!(
+            receiver_timeline[0].audio_file_id.as_deref(),
+            Some(started.file_id.as_slice())
+        );
 
-        let audio_offers = pair.core_b.pending_audio_offers(pair.device_id_a.clone()).unwrap();
-        assert_eq!(audio_offers.len(), 1, "oferta de áudio deveria aparecer em pending_audio_offers");
+        let audio_offers = pair
+            .core_b
+            .pending_audio_offers(pair.device_id_a.clone())
+            .unwrap();
+        assert_eq!(
+            audio_offers.len(),
+            1,
+            "oferta de áudio deveria aparecer em pending_audio_offers"
+        );
         assert!(
-            pair.core_b.pending_file_offers(pair.device_id_a.clone()).unwrap().is_empty(),
+            pair.core_b
+                .pending_file_offers(pair.device_id_a.clone())
+                .unwrap()
+                .is_empty(),
             "oferta de áudio não deveria vazar para pending_file_offers"
         );
 
         for _ in 0..1000 {
-            let progress = pair.core_b.transfer_progress(started.file_id.clone()).unwrap();
+            let progress = pair
+                .core_b
+                .transfer_progress(started.file_id.clone())
+                .unwrap();
             if progress.map(|p| p.is_complete).unwrap_or(false) {
                 break;
             }
@@ -1646,8 +1846,15 @@ pub(super) mod tests {
                 .unwrap();
         }
 
-        let progress = pair.core_b.transfer_progress(started.file_id.clone()).unwrap().unwrap();
-        assert!(progress.is_complete, "transferência de áudio não completou dentro do limite de iterações");
+        let progress = pair
+            .core_b
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .unwrap();
+        assert!(
+            progress.is_complete,
+            "transferência de áudio não completou dentro do limite de iterações"
+        );
 
         let dst_path = dir_dst.path().join("recebido.viska-audio");
         let sealed_complete = pair
@@ -1661,11 +1868,18 @@ pub(super) mod tests {
 
         let internal_bytes = std::fs::read(&dst_path).unwrap();
         let wav = pair.core_b.decode_audio_to_wav(internal_bytes).unwrap();
-        assert_eq!(&wav[0..4], b"RIFF", "decode_audio_to_wav deveria produzir um WAV válido (D18)");
+        assert_eq!(
+            &wav[0..4],
+            b"RIFF",
+            "decode_audio_to_wav deveria produzir um WAV válido (D18)"
+        );
         assert_eq!(&wav[8..12], b"WAVE");
         let declared_data_len = u32::from_le_bytes(wav[40..44].try_into().unwrap());
         assert_eq!(declared_data_len as usize, wav.len() - 44);
-        assert!(wav.len() > 44, "WAV não deveria ficar vazio — a nota tinha 5 quadros de áudio real");
+        assert!(
+            wav.len() > 44,
+            "WAV não deveria ficar vazio — a nota tinha 5 quadros de áudio real"
+        );
 
         // FILE_COMPLETE de volta ao emissor: o registro de transferência
         // dele (não a linha da timeline, que fica como histórico) some.
@@ -1703,7 +1917,12 @@ pub(super) mod tests {
         let arquivo_original: Vec<u8> = (0..20_000u32).map(|i| (i % 233) as u8).collect();
         let arquivo_path = write_temp_file(&dir_src, "arquivo.bin", &arquivo_original);
         let audio_stream = opus_real_stream(3);
-        let audio_path = dir_src.path().join("audio.viska-audio").to_str().unwrap().to_owned();
+        let audio_path = dir_src
+            .path()
+            .join("audio.viska-audio")
+            .to_str()
+            .unwrap()
+            .to_owned();
         std::fs::write(&audio_path, audio_stream.encode()).unwrap();
 
         let started_arquivo = pair
@@ -1736,7 +1955,11 @@ pub(super) mod tests {
                 }
                 alguma_pendente = true;
 
-                let Some(wire_chunk) = pair.core_a.next_outgoing_wire_chunk(file_id.clone()).unwrap() else {
+                let Some(wire_chunk) = pair
+                    .core_a
+                    .next_outgoing_wire_chunk(file_id.clone())
+                    .unwrap()
+                else {
                     continue;
                 };
                 let ingested = pair
@@ -1759,10 +1982,24 @@ pub(super) mod tests {
             }
         }
 
-        let progresso_arquivo = pair.core_b.transfer_progress(started_arquivo.file_id.clone()).unwrap().unwrap();
-        let progresso_audio = pair.core_b.transfer_progress(started_audio.file_id.clone()).unwrap().unwrap();
-        assert!(progresso_arquivo.is_complete, "arquivo não completou — provável contaminação cruzada");
-        assert!(progresso_audio.is_complete, "áudio não completou — provável contaminação cruzada");
+        let progresso_arquivo = pair
+            .core_b
+            .transfer_progress(started_arquivo.file_id.clone())
+            .unwrap()
+            .unwrap();
+        let progresso_audio = pair
+            .core_b
+            .transfer_progress(started_audio.file_id.clone())
+            .unwrap()
+            .unwrap();
+        assert!(
+            progresso_arquivo.is_complete,
+            "arquivo não completou — provável contaminação cruzada"
+        );
+        assert!(
+            progresso_audio.is_complete,
+            "áudio não completou — provável contaminação cruzada"
+        );
 
         let dst_arquivo = dir_dst.path().join("arquivo-recebido.bin");
         pair.core_b
@@ -1782,9 +2019,10 @@ pub(super) mod tests {
                 dst_audio.to_str().unwrap().to_owned(),
             )
             .unwrap();
-        let audio_recebido =
-            viska_proto::file::opus_container::RawOpusStream::decode(&std::fs::read(&dst_audio).unwrap())
-                .unwrap();
+        let audio_recebido = viska_proto::file::opus_container::RawOpusStream::decode(
+            &std::fs::read(&dst_audio).unwrap(),
+        )
+        .unwrap();
         assert_eq!(audio_recebido, audio_stream);
     }
 
@@ -1799,7 +2037,9 @@ pub(super) mod tests {
             .start_send_file(pair.device_id_b.clone(), src_path, false)
             .unwrap();
 
-        pair.core_a.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_a
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         assert!(pair
             .core_a
             .store
@@ -1830,10 +2070,18 @@ pub(super) mod tests {
                 .unwrap();
             let last = bytes.len() - 1;
             bytes[last] ^= 0xff;
-            let _ = pair.core_a.decrypt_incoming(pair.device_id_b.clone(), bytes);
+            let _ = pair
+                .core_a
+                .decrypt_incoming(pair.device_id_b.clone(), bytes);
         }
-        assert!(pair.core_a.session_status(pair.device_id_b.clone()).unwrap().unwrap().state
-            == SessionStateKind::Failed);
+        assert!(
+            pair.core_a
+                .session_status(pair.device_id_b.clone())
+                .unwrap()
+                .unwrap()
+                .state
+                == SessionStateKind::Failed
+        );
     }
 
     pub(crate) fn state_of(pair: &EstablishedPair, message_id: i64) -> DeliveryStateDto {
@@ -1857,8 +2105,16 @@ pub(super) mod tests {
         pair.core_a.reset_session(pair.device_id_b.clone()).unwrap();
 
         assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Sent);
-        let row = pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().unwrap();
-        assert!(!row.answered, "a oferta continua sem resposta e será reenviada na retomada");
+        let row = pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .unwrap();
+        assert!(
+            !row.answered,
+            "a oferta continua sem resposta e será reenviada na retomada"
+        );
     }
 
     #[test]
@@ -1866,20 +2122,33 @@ pub(super) mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_pending_offer(&dir_src);
         pair.core_a.mark_message_sent(started.message_id).unwrap();
-        pair.core_b.accept_file_offer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .accept_file_offer(started.file_id.clone())
+            .unwrap();
         let feedback = pair
             .core_b
             .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
             .unwrap();
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), feedback).unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), feedback)
+            .unwrap();
         force_session_failed(&pair);
 
         pair.core_a.reset_session(pair.device_id_b.clone()).unwrap();
 
         assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Sent);
-        let row = pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().unwrap();
+        let row = pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .unwrap();
         assert!(row.answered);
-        assert!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().is_some());
+        assert!(pair
+            .core_a
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -1887,8 +2156,14 @@ pub(super) mod tests {
         // Recusada: estado final, a linha já não existe.
         let dir_src = tempfile::tempdir().unwrap();
         let (pair, rejected) = pair_with_pending_offer(&dir_src);
-        let sealed = pair.core_b.reject_file_offer(rejected.file_id.clone()).unwrap().unwrap();
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), sealed).unwrap();
+        let sealed = pair
+            .core_b
+            .reject_file_offer(rejected.file_id.clone())
+            .unwrap()
+            .unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), sealed)
+            .unwrap();
 
         // Concluída: o `FILE_COMPLETE` apaga a linha e o handle e a mensagem fica `Sent`.
         let src_path = write_temp_file(&dir_src, "feito.bin", &[3u8; 2_000]);
@@ -1897,14 +2172,26 @@ pub(super) mod tests {
             .start_send_file(pair.device_id_b.clone(), src_path, false)
             .unwrap();
         pair.core_a.mark_message_sent(done.message_id).unwrap();
-        let complete = transfer::FileComplete { file_id: fid(&done.file_id) };
-        pair.core_a.handle_incoming_file_complete(&complete.encode()).unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&done.file_id)).unwrap().is_none());
+        let complete = transfer::FileComplete {
+            file_id: fid(&done.file_id),
+        };
+        pair.core_a
+            .handle_incoming_file_complete(&complete.encode())
+            .unwrap();
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&done.file_id))
+            .unwrap()
+            .is_none());
 
         force_session_failed(&pair);
         pair.core_a.reset_session(pair.device_id_b.clone()).unwrap();
 
-        assert_eq!(state_of(&pair, rejected.message_id), DeliveryStateDto::Rejected);
+        assert_eq!(
+            state_of(&pair, rejected.message_id),
+            DeliveryStateDto::Rejected
+        );
         assert_eq!(state_of(&pair, done.message_id), DeliveryStateDto::Sent);
     }
 
@@ -1917,7 +2204,12 @@ pub(super) mod tests {
         pair.core_a.reset_session(pair.device_id_b.clone()).unwrap();
 
         assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Sent);
-        let row = pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().unwrap();
+        let row = pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .unwrap();
         assert!(!row.answered);
     }
 
@@ -1934,9 +2226,19 @@ pub(super) mod tests {
 
         pair.core_a.reset_session(pair.device_id_b.clone()).unwrap();
 
-        assert!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().is_some());
-        assert_eq!(pair.core_a.list_active_file_transfer_ids().unwrap(), vec![started.file_id.clone()]);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Pending);
+        assert!(pair
+            .core_a
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            pair.core_a.list_active_file_transfer_ids().unwrap(),
+            vec![started.file_id.clone()]
+        );
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Pending
+        );
     }
 
     /// Testa que transferência multibloko (> 16 MiB no DataChannel WebRTC, D6)
@@ -2237,9 +2539,7 @@ pub(super) mod tests {
             else {
                 break;
             };
-            pair.core_b
-                .ingest_incoming_wire_bytes(wire_chunk)
-                .unwrap();
+            pair.core_b.ingest_incoming_wire_bytes(wire_chunk).unwrap();
         }
 
         let dst_path = dir_dst.path().join("aprovado_recebido.bin");
@@ -2255,7 +2555,9 @@ pub(super) mod tests {
 
     /// Monta A (emissor) e B (receptor com auto-aceite baixo), com a oferta de
     /// A já retida em B. Devolve o par e o `SendFileStartedDto`.
-    pub(crate) fn pair_with_pending_offer(dir_src: &tempfile::TempDir) -> (EstablishedPair, SendFileStartedDto) {
+    pub(crate) fn pair_with_pending_offer(
+        dir_src: &tempfile::TempDir,
+    ) -> (EstablishedPair, SendFileStartedDto) {
         let pair = established_pair();
         pair.core_b.set_auto_accept_file_size_limit(5_000).unwrap();
         let original: Vec<u8> = (0..15_000u32).map(|i| (i % 251) as u8).collect();
@@ -2284,9 +2586,16 @@ pub(super) mod tests {
             .decrypt_incoming(pair.device_id_b.clone(), sealed)
             .unwrap();
 
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_none());
         assert_eq!(
-            pair.core_a.next_outgoing_wire_chunk(started.file_id.clone()).unwrap(),
+            pair.core_a
+                .next_outgoing_wire_chunk(started.file_id.clone())
+                .unwrap(),
             None
         );
         let timeline = pair.core_a.list_messages(pair.device_id_b.clone()).unwrap();
@@ -2304,7 +2613,10 @@ pub(super) mod tests {
         let (pair, started) = pair_with_pending_offer(&dir_src);
         pair.core_b.lock_sessions().unwrap().clear();
 
-        let sealed = pair.core_b.reject_file_offer(started.file_id.clone()).unwrap();
+        let sealed = pair
+            .core_b
+            .reject_file_offer(started.file_id.clone())
+            .unwrap();
 
         assert!(sealed.is_none());
         assert!(pair
@@ -2326,7 +2638,10 @@ pub(super) mod tests {
             .unwrap();
         // file_id desconhecido, vindo do contato certo:
         pair.core_a
-            .handle_incoming_file_reject(to_device_id(pair.device_id_b.clone()).unwrap(), &[0x77; FILE_ID_LEN])
+            .handle_incoming_file_reject(
+                to_device_id(pair.device_id_b.clone()).unwrap(),
+                &[0x77; FILE_ID_LEN],
+            )
             .unwrap();
         // Corpo com tamanho errado:
         assert!(pair
@@ -2334,7 +2649,12 @@ pub(super) mod tests {
             .handle_incoming_file_reject(to_device_id(pair.device_id_b.clone()).unwrap(), &[0; 3])
             .is_err());
 
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
         let timeline = pair.core_a.list_messages(pair.device_id_b.clone()).unwrap();
         assert_eq!(timeline[0].delivery_state, DeliveryStateDto::Pending);
     }
@@ -2344,13 +2664,23 @@ pub(super) mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_pending_offer(&dir_src);
         // B ainda não aceitou; A forja um reject do file_id que B recebe.
-        pair.core_b.accept_file_offer(started.file_id.clone()).unwrap();
-
         pair.core_b
-            .handle_incoming_file_reject(to_device_id(pair.device_id_a.clone()).unwrap(), &started.file_id)
+            .accept_file_offer(started.file_id.clone())
             .unwrap();
 
-        assert!(pair.core_b.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        pair.core_b
+            .handle_incoming_file_reject(
+                to_device_id(pair.device_id_a.clone()).unwrap(),
+                &started.file_id,
+            )
+            .unwrap();
+
+        assert!(pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -2433,7 +2763,9 @@ pub(super) mod tests {
             1
         );
 
-        pair.core_b.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
 
         assert!(pair
             .core_b
@@ -2486,7 +2818,10 @@ pub(super) mod tests {
             assert!(res.is_none());
             pumped_before_accept += 1;
         }
-        assert!(pumped_before_accept > 0, "emissor deve ter bombeado símbolos");
+        assert!(
+            pumped_before_accept > 0,
+            "emissor deve ter bombeado símbolos"
+        );
 
         // Agora o usuário aceita tardiamente a oferta:
         pair.core_b
@@ -2556,8 +2891,14 @@ pub(super) mod tests {
             .next_outgoing_wire_chunk(started.file_id.clone())
             .unwrap()
             .unwrap();
-        assert!(pair.core_b.ingest_incoming_wire_bytes(dropped).unwrap().is_none());
-        pair.core_b.accept_file_offer(started.file_id.clone()).unwrap();
+        assert!(pair
+            .core_b
+            .ingest_incoming_wire_bytes(dropped)
+            .unwrap()
+            .is_none());
+        pair.core_b
+            .accept_file_offer(started.file_id.clone())
+            .unwrap();
 
         let deliver_feedback = || {
             let feedback = pair
@@ -2628,7 +2969,10 @@ pub(super) mod tests {
         let _ = std::fs::remove_dir_all(&staging);
         std::fs::write(&staging, b"nao e um diretorio").unwrap();
 
-        assert!(pair.core_b.accept_file_offer(started.file_id.clone()).is_err());
+        assert!(pair
+            .core_b
+            .accept_file_offer(started.file_id.clone())
+            .is_err());
         assert!(
             pair.core_b
                 .store
@@ -2647,7 +2991,9 @@ pub(super) mod tests {
         );
 
         std::fs::remove_file(&staging).unwrap();
-        pair.core_b.accept_file_offer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .accept_file_offer(started.file_id.clone())
+            .unwrap();
         assert!(pair
             .core_b
             .unconfirmed_file_offers(pair.device_id_a.clone())
@@ -2701,7 +3047,9 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(retained.len(), MAX_UNCONFIRMED_OFFERS_PER_CONTACT);
         assert!(
-            retained.iter().all(|o| &o.file_id != file_ids.last().unwrap()),
+            retained
+                .iter()
+                .all(|o| &o.file_id != file_ids.last().unwrap()),
             "a oferta acima do teto é a descartada, não uma já retida"
         );
     }
@@ -2762,16 +3110,14 @@ pub(super) mod tests {
             let mut offers = pair.core_b.lock_unconfirmed_offers().unwrap();
             let offer = offers.get_mut(&file_id).unwrap();
             offer.received_at = -1;
-            transfer::encode_metadata_body(
-                offer.kind,
-                &offer.transfer_secret,
-                &offer.manifest,
-            )
-            .unwrap()
+            transfer::encode_metadata_body(offer.kind, &offer.transfer_secret, &offer.manifest)
+                .unwrap()
         };
         let contact = to_device_id(pair.device_id_a.clone()).unwrap();
 
-        pair.core_b.handle_incoming_file_metadata(contact, zeroize::Zeroizing::new(body)).unwrap();
+        pair.core_b
+            .handle_incoming_file_metadata(contact, zeroize::Zeroizing::new(body))
+            .unwrap();
 
         let offers = pair.core_b.lock_unconfirmed_offers().unwrap();
         assert_eq!(offers.len(), 1);
@@ -2781,12 +3127,22 @@ pub(super) mod tests {
     /// Corpo de `FILE_METADATA` válido, mas com `name_encrypted` adulterado
     /// (a tag AEAD do nome não confere), e um `file_id` novo para não colidir
     /// com a oferta de onde foi derivado.
-    fn undecryptable_name_body(pair: &EstablishedPair, dir: &tempfile::TempDir) -> (Vec<u8>, [u8; FILE_ID_LEN]) {
+    fn undecryptable_name_body(
+        pair: &EstablishedPair,
+        dir: &tempfile::TempDir,
+    ) -> (Vec<u8>, [u8; FILE_ID_LEN]) {
         let file_id = fid(&retain_offer(pair, dir, "ruim.bin"));
-        let mut offer = pair.core_b.lock_unconfirmed_offers().unwrap().remove(&file_id).unwrap();
+        let mut offer = pair
+            .core_b
+            .lock_unconfirmed_offers()
+            .unwrap()
+            .remove(&file_id)
+            .unwrap();
         offer.manifest.file_id = [0xEE; FILE_ID_LEN];
         offer.manifest.name_encrypted[0] ^= 0x01;
-        let body = transfer::encode_metadata_body(offer.kind, &offer.transfer_secret, &offer.manifest).unwrap();
+        let body =
+            transfer::encode_metadata_body(offer.kind, &offer.transfer_secret, &offer.manifest)
+                .unwrap();
         (body, offer.manifest.file_id)
     }
 
@@ -2802,7 +3158,10 @@ pub(super) mod tests {
         let (body, _) = undecryptable_name_body(&pair, &dir);
         let contact = to_device_id(pair.device_id_a.clone()).unwrap();
 
-        assert!(pair.core_b.handle_incoming_file_metadata(contact, zeroize::Zeroizing::new(body)).is_err());
+        assert!(pair
+            .core_b
+            .handle_incoming_file_metadata(contact, zeroize::Zeroizing::new(body))
+            .is_err());
 
         assert!(pair.core_b.lock_unconfirmed_offers().unwrap().is_empty());
     }
@@ -2813,14 +3172,23 @@ pub(super) mod tests {
         let dir = tempfile::tempdir().unwrap();
         pair.core_b.set_auto_accept_file_size_limit(1_000).unwrap();
         let (body, _) = undecryptable_name_body(&pair, &dir);
-        pair.core_b.set_auto_accept_file_size_limit(u64::MAX).unwrap();
+        pair.core_b
+            .set_auto_accept_file_size_limit(u64::MAX)
+            .unwrap();
         let contact = to_device_id(pair.device_id_a.clone()).unwrap();
         let staging_before = staging_entries(&pair.core_b);
 
-        assert!(pair.core_b.handle_incoming_file_metadata(contact, zeroize::Zeroizing::new(body)).is_err());
+        assert!(pair
+            .core_b
+            .handle_incoming_file_metadata(contact, zeroize::Zeroizing::new(body))
+            .is_err());
 
         assert_eq!(staging_entries(&pair.core_b), staging_before);
-        assert!(pair.core_b.pending_file_offers(pair.device_id_a.clone()).unwrap().is_empty());
+        assert!(pair
+            .core_b
+            .pending_file_offers(pair.device_id_a.clone())
+            .unwrap()
+            .is_empty());
         assert!(pair
             .core_b
             .store
@@ -2851,7 +3219,10 @@ pub(super) mod tests {
             },
         );
 
-        let offers = pair.core_b.unconfirmed_file_offers(pair.device_id_a.clone()).unwrap();
+        let offers = pair
+            .core_b
+            .unconfirmed_file_offers(pair.device_id_a.clone())
+            .unwrap();
 
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].file_id, valid);
@@ -2867,13 +3238,27 @@ pub(super) mod tests {
         let contact = to_device_id(pair.device_id_a.clone()).unwrap();
         pair.core_b
             .store
-            .insert_file_transfer(&bad_id, Direction::Receiving, &contact, &manifest.encode().unwrap(), &*secret, 0, kind, false)
+            .insert_file_transfer(
+                &bad_id,
+                Direction::Receiving,
+                &contact,
+                &manifest.encode().unwrap(),
+                &*secret,
+                0,
+                kind,
+                false,
+            )
             .unwrap();
         // Uma transferência boa do mesmo contato precisa continuar listada.
-        pair.core_b.set_auto_accept_file_size_limit(u64::MAX).unwrap();
+        pair.core_b
+            .set_auto_accept_file_size_limit(u64::MAX)
+            .unwrap();
         let good = retain_offer(&pair, &dir, "boa.bin");
 
-        let offers = pair.core_b.pending_file_offers(pair.device_id_a.clone()).unwrap();
+        let offers = pair
+            .core_b
+            .pending_file_offers(pair.device_id_a.clone())
+            .unwrap();
 
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].file_id, good);
@@ -2993,7 +3378,12 @@ pub(super) mod tests {
             .unwrap();
         let timeline = pair.core_a.list_messages(pair.device_id_b.clone()).unwrap();
         assert_eq!(timeline[0].delivery_state, DeliveryStateDto::Rejected);
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -3060,7 +3450,9 @@ pub(super) mod tests {
     fn auto_accepted_offer_emits_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_retained_offer(&dir);
-        pair.core_b.set_auto_accept_file_size_limit(1_000_000).unwrap();
+        pair.core_b
+            .set_auto_accept_file_size_limit(1_000_000)
+            .unwrap();
         let seen = watch_offers(&pair.core_b);
 
         pair.core_b
@@ -3087,7 +3479,9 @@ pub(super) mod tests {
     }
 
     /// Entrega uma oferta retida a B, assina e descarta o replay, e roda `act`.
-    fn gone_events_after(act: impl FnOnce(&EstablishedPair, &[u8])) -> (Vec<TransferEventDto>, Vec<u8>) {
+    fn gone_events_after(
+        act: impl FnOnce(&EstablishedPair, &[u8]),
+    ) -> (Vec<TransferEventDto>, Vec<u8>) {
         let dir = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_retained_offer(&dir);
         pair.core_b
@@ -3106,7 +3500,10 @@ pub(super) mod tests {
         let (events, file_id) = result;
         // Cancelar um recebimento já aceito também pede o aviso ao emissor (§7.8),
         // que não é evento de oferta.
-        let events: Vec<_> = events.into_iter().filter(|e| e.kind != TransferEventKind::NoticeReady).collect();
+        let events: Vec<_> = events
+            .into_iter()
+            .filter(|e| e.kind != TransferEventKind::NoticeReady)
+            .collect();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].kind, TransferEventKind::OfferGone);
         assert_eq!(events[0].file_id, file_id);
@@ -3169,7 +3566,9 @@ pub(super) mod tests {
 
     /// A manda um arquivo pequeno a B (aceito sozinho) e devolve o par já com o
     /// emissor sob observação.
-    fn pair_with_send_in_flight(dir: &tempfile::TempDir) -> (EstablishedPair, SendFileStartedDto, SeenOffers) {
+    fn pair_with_send_in_flight(
+        dir: &tempfile::TempDir,
+    ) -> (EstablishedPair, SendFileStartedDto, SeenOffers) {
         let pair = established_pair();
         let path = write_temp_file(dir, "pequeno.bin", &vec![9u8; 2_000]);
         let started = pair
@@ -3192,7 +3591,9 @@ pub(super) mod tests {
             .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
             .unwrap();
 
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), feedback).unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), feedback)
+            .unwrap();
 
         assert_eq!(
             released(&seen),
@@ -3210,10 +3611,14 @@ pub(super) mod tests {
         let (pair, started, seen_a) = pair_with_send_in_flight(&dir);
         let seen_b = watch_offers(&pair.core_b);
 
-        pair.core_b.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         assert!(released(&seen_b).is_empty());
 
-        pair.core_a.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_a
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         assert_eq!(released(&seen_a).len(), 1);
     }
 

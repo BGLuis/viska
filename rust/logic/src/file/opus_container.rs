@@ -100,9 +100,9 @@ impl RawOpusStream {
     /// potencialmente adversarial quanto o de qualquer arquivo recebido —
     /// por isso as mesmas checagens de `.get()`/`checked_add`.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let channels = *bytes
-            .get(ENCODED_CHANNELS_AT)
-            .ok_or(Error::Malformed("stream de áudio interno curto demais para channels"))?;
+        let channels = *bytes.get(ENCODED_CHANNELS_AT).ok_or(Error::Malformed(
+            "stream de áudio interno curto demais para channels",
+        ))?;
         let sample_rate = crate::util::encoding::read_u32(
             bytes
                 .get(ENCODED_SAMPLE_RATE_AT..ENCODED_PRE_SKIP_AT)
@@ -134,11 +134,9 @@ impl RawOpusStream {
             let len_end = offset
                 .checked_add(4)
                 .ok_or(Error::Malformed("overflow lendo tamanho de pacote"))?;
-            let len = crate::util::encoding::read_u32(
-                bytes
-                    .get(offset..len_end)
-                    .ok_or(Error::Malformed("stream de áudio interno truncado no tamanho de um pacote"))?,
-            )
+            let len = crate::util::encoding::read_u32(bytes.get(offset..len_end).ok_or(
+                Error::Malformed("stream de áudio interno truncado no tamanho de um pacote"),
+            )?)
             .expect("fatia de 4 bytes já garantida acima") as usize;
             offset = len_end;
 
@@ -147,7 +145,9 @@ impl RawOpusStream {
                 .ok_or(Error::Malformed("overflow lendo dado de pacote"))?;
             let data = bytes
                 .get(offset..data_end)
-                .ok_or(Error::Malformed("stream de áudio interno truncado no dado de um pacote"))?
+                .ok_or(Error::Malformed(
+                    "stream de áudio interno truncado no dado de um pacote",
+                ))?
                 .to_vec();
             offset = data_end;
             packets.push(data);
@@ -196,9 +196,9 @@ fn read_ogg_packets(bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
         }
         first_page = false;
 
-        let table_end = offset
-            .checked_add(page_segments)
-            .ok_or(Error::Malformed("overflow calculando fim da tabela de segmentos"))?;
+        let table_end = offset.checked_add(page_segments).ok_or(Error::Malformed(
+            "overflow calculando fim da tabela de segmentos",
+        ))?;
         let segment_table = bytes
             .get(offset..table_end)
             .ok_or(Error::Malformed("tabela de segmentos Ogg truncada"))?;
@@ -297,7 +297,14 @@ fn ogg_crc32(data: &[u8]) -> u32 {
     crc
 }
 
-fn write_page(out: &mut Vec<u8>, header_type: u8, granule_position: i64, serial: u32, sequence: u32, packet: &[u8]) {
+fn write_page(
+    out: &mut Vec<u8>,
+    header_type: u8,
+    granule_position: i64,
+    serial: u32,
+    sequence: u32,
+    packet: &[u8],
+) {
     let mut segment_table = Vec::new();
     let mut remaining = packet.len();
     while remaining >= 255 {
@@ -379,9 +386,8 @@ const MAX_FRAME_SAMPLES_PER_CHANNEL: usize = 5760;
 /// descartando as `pre_skip` primeiras amostras por canal (RFC 7845 §4.2) —
 /// amostras de "aquecimento" do codificador, nunca áudio de verdade.
 pub fn decode_to_pcm(stream: &RawOpusStream) -> Result<Vec<i16>> {
-    let mut decoder =
-        opus_decoder::OpusDecoder::new(stream.sample_rate, stream.channels as usize)
-            .map_err(|_| Error::Malformed("falha iniciando o decodificador Opus"))?;
+    let mut decoder = opus_decoder::OpusDecoder::new(stream.sample_rate, stream.channels as usize)
+        .map_err(|_| Error::Malformed("falha iniciando o decodificador Opus"))?;
 
     let channel_count = stream.channels as usize;
     let mut pcm = Vec::new();
@@ -539,7 +545,10 @@ mod tests {
         assert_eq!(&wav[36..40], b"data");
 
         let declared_data_len = u32::from_le_bytes(wav[40..44].try_into().unwrap());
-        assert_eq!(declared_data_len as usize, wav.len() - WAV_HEADER_LEN as usize);
+        assert_eq!(
+            declared_data_len as usize,
+            wav.len() - WAV_HEADER_LEN as usize
+        );
     }
 
     #[test]
@@ -593,7 +602,8 @@ mod tests {
         head.push(0);
         write_page(&mut ogg, HEADER_TYPE_BOS, 0, SERIAL, 0, &head);
 
-        let comment = b"ENCODER=libopus 1.3.1;creation_time=2026-09-20T00:00:00Z;device=Pixel-9-Pro";
+        let comment =
+            b"ENCODER=libopus 1.3.1;creation_time=2026-09-20T00:00:00Z;device=Pixel-9-Pro";
         let mut tags = Vec::new();
         tags.extend_from_slice(&OPUS_TAGS_MAGIC);
         tags.extend_from_slice(&5u32.to_le_bytes());
@@ -608,15 +618,11 @@ mod tests {
         let stripped = strip_container(&ogg).unwrap();
         let serialized = stripped.encode();
 
-        for proibido in [
-            "ENCODER",
-            "creation_time",
-            "device",
-            "Pixel-9-Pro",
-            "vazou",
-        ] {
+        for proibido in ["ENCODER", "creation_time", "device", "Pixel-9-Pro", "vazou"] {
             assert!(
-                !serialized.windows(proibido.len()).any(|w| w == proibido.as_bytes()),
+                !serialized
+                    .windows(proibido.len())
+                    .any(|w| w == proibido.as_bytes()),
                 "cadeia proibida {proibido:?} sobreviveu ao strip_container"
             );
         }
@@ -634,10 +640,7 @@ mod tests {
     fn strip_container_rejects_first_page_without_bos() {
         let mut ogg = Vec::new();
         write_page(&mut ogg, 0, 0, 1, 0, b"pacote qualquer");
-        assert!(matches!(
-            strip_container(&ogg),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(strip_container(&ogg), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -648,10 +651,7 @@ mod tests {
         head.extend_from_slice(&[0u8; 11]);
         write_page(&mut ogg, HEADER_TYPE_BOS | HEADER_TYPE_EOS, 0, 1, 0, &head);
 
-        assert!(matches!(
-            strip_container(&ogg),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(strip_container(&ogg), Err(Error::Malformed(_))));
     }
 
     proptest::proptest! {

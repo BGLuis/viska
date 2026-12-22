@@ -22,8 +22,8 @@ use crate::ffi::error::FfiError;
 use crate::ffi::transfer_resume::TRANSFER_RETENTION_SECS;
 use viska_proto::file::manifest::{Manifest, FILE_ID_LEN, LAN_SYMBOL_SIZE};
 use viska_proto::file::staging::{self, StagingReader};
-use viska_proto::store::transfers::{Direction, EndNotice};
 use viska_proto::file::transfer::{ReceiveTransfer, SendTransfer, TransferKind, TransferMode};
+use viska_proto::store::transfers::{Direction, EndNotice};
 
 /// Um lado (emissor ou receptor) de uma transferência em memória, indexado
 /// por `file_id` em `Core::transfers`.
@@ -116,12 +116,17 @@ impl Core {
         self.transfers.lock().map_err(|_| FfiError::Internal)
     }
 
-    pub(super) fn lock_claims(&self) -> Result<MutexGuard<'_, HashSet<[u8; FILE_ID_LEN]>>, FfiError> {
+    pub(super) fn lock_claims(
+        &self,
+    ) -> Result<MutexGuard<'_, HashSet<[u8; FILE_ID_LEN]>>, FfiError> {
         self.transfer_claims.lock().map_err(|_| FfiError::Internal)
     }
 
     /// `true` se `file_id` já tem handle em RAM ou reserva de reconstrução.
-    pub(super) fn has_active_transfer(&self, file_id: &[u8; FILE_ID_LEN]) -> Result<bool, FfiError> {
+    pub(super) fn has_active_transfer(
+        &self,
+        file_id: &[u8; FILE_ID_LEN],
+    ) -> Result<bool, FfiError> {
         let transfers = self.lock_transfers()?;
         let claims = self.lock_claims()?;
         Ok(transfers.contains_key(file_id) || claims.contains(file_id))
@@ -131,7 +136,10 @@ impl Core {
     /// e reservado sob a trava do mapa (ordem: `transfers` antes de
     /// `transfer_claims`), para que duas chamadas nunca reconstruam a mesma
     /// transferência ao mesmo tempo.
-    pub(super) fn claim_for_rebuild(&self, file_id: [u8; FILE_ID_LEN]) -> Result<Claim<'_>, FfiError> {
+    pub(super) fn claim_for_rebuild(
+        &self,
+        file_id: [u8; FILE_ID_LEN],
+    ) -> Result<Claim<'_>, FfiError> {
         let transfers = self.lock_transfers()?;
         if transfers.contains_key(&file_id) {
             return Ok(Claim::Live);
@@ -139,7 +147,10 @@ impl Core {
         if !self.lock_claims()?.insert(file_id) {
             return Ok(Claim::Busy);
         }
-        Ok(Claim::Claimed(ClaimGuard { core: self, file_id }))
+        Ok(Claim::Claimed(ClaimGuard {
+            core: self,
+            file_id,
+        }))
     }
 
     /// Tira o handle do mapa para terminar a transferência e deixa o `file_id`
@@ -156,8 +167,18 @@ impl Core {
         // Um handle no mapa nunca convive com uma reserva: `install_handle` solta
         // a reserva de quem reconstruiu sob esta mesma trava.
         let fresh = self.lock_claims()?.insert(file_id);
-        debug_assert!(fresh, "reserva de {} com handle no mapa", hex::encode(file_id));
-        Ok(Some((handle, ClaimGuard { core: self, file_id })))
+        debug_assert!(
+            fresh,
+            "reserva de {} com handle no mapa",
+            hex::encode(file_id)
+        );
+        Ok(Some((
+            handle,
+            ClaimGuard {
+                core: self,
+                file_id,
+            },
+        )))
     }
 
     /// Põe um handle no mapa, a menos que a Core tenha trancado ou a
@@ -220,11 +241,19 @@ impl Core {
     /// [`Self::end_transfer`] de uma transferência que acaba só deste lado: no
     /// lugar da linha fica a lápide que repete `notice` ao par enquanto ele
     /// insistir (§7.8).
-    pub(super) fn retire_transfer(&self, file_id: &[u8; FILE_ID_LEN], notice: EndNotice) -> Result<(), FfiError> {
+    pub(super) fn retire_transfer(
+        &self,
+        file_id: &[u8; FILE_ID_LEN],
+        notice: EndNotice,
+    ) -> Result<(), FfiError> {
         self.end_transfer_leaving(file_id, Some(notice))
     }
 
-    fn end_transfer_leaving(&self, file_id: &[u8; FILE_ID_LEN], notice: Option<EndNotice>) -> Result<(), FfiError> {
+    fn end_transfer_leaving(
+        &self,
+        file_id: &[u8; FILE_ID_LEN],
+        notice: Option<EndNotice>,
+    ) -> Result<(), FfiError> {
         // O contato só se acha antes de a linha sumir. Só envio tem laço esperando.
         let sender_contact = self
             .store
@@ -232,7 +261,10 @@ impl Core {
             .filter(|stored| stored.direction == Direction::Sending)
             .map(|stored| stored.contact_device_id);
         match notice {
-            Some(notice) => self.store.retire_file_transfer(file_id, notice, TRANSFER_RETENTION_SECS)?,
+            Some(notice) => {
+                self.store
+                    .retire_file_transfer(file_id, notice, TRANSFER_RETENTION_SECS)?
+            }
             None => self.store.delete_file_transfer(file_id)?,
         }
         self.lock_transfers()?.remove(file_id);

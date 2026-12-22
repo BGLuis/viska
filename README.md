@@ -72,6 +72,7 @@ Desconhecido.
 4. Valide e compile o núcleo Rust:
   ```sh
   cd rust
+  cargo fmt --check
   cargo test
   cargo clippy --workspace --all-targets -- -D warnings
   cd ..

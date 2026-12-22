@@ -19,7 +19,10 @@ fn to_device_id(bytes: Vec<u8>) -> Result<[u8; DEVICE_ID_LEN], FfiError> {
 impl Core {
     /// Resolve o contato e a `K_sig` compartilhada com ele — repetido nos
     /// três métodos abaixo, então isolado aqui.
-    fn signaling_key_for(&self, device_id: &[u8; DEVICE_ID_LEN]) -> Result<(PublicIdentity, viska_proto::crypto::kdf::Key), FfiError> {
+    fn signaling_key_for(
+        &self,
+        device_id: &[u8; DEVICE_ID_LEN],
+    ) -> Result<(PublicIdentity, viska_proto::crypto::kdf::Key), FfiError> {
         let (peer, _, _, _) = self
             .store
             .find_contact(device_id)?
@@ -32,7 +35,10 @@ impl Core {
     /// Tópico para publicar agora (época corrente, nossa direção) e os três
     /// tópicos para assinar (épocas anterior/atual/seguinte, direção do
     /// par) — `docs/protocol.md` §8.1.
-    pub fn signaling_topics(&self, peer_device_id: Vec<u8>) -> Result<SignalingTopicsDto, FfiError> {
+    pub fn signaling_topics(
+        &self,
+        peer_device_id: Vec<u8>,
+    ) -> Result<SignalingTopicsDto, FfiError> {
         let device_id = to_device_id(peer_device_id)?;
         let (peer, k_sig) = self.signaling_key_for(&device_id)?;
 
@@ -100,7 +106,14 @@ mod tests {
         Core::open(dir.path().to_str().unwrap().to_owned()).unwrap()
     }
 
-    fn paired() -> (tempfile::TempDir, Core, Vec<u8>, tempfile::TempDir, Core, Vec<u8>) {
+    fn paired() -> (
+        tempfile::TempDir,
+        Core,
+        Vec<u8>,
+        tempfile::TempDir,
+        Core,
+        Vec<u8>,
+    ) {
         let dir_a = tempfile::tempdir().unwrap();
         let dir_b = tempfile::tempdir().unwrap();
         let core_a = open_core(&dir_a);
@@ -183,6 +196,9 @@ mod tests {
 
         // Broker reflete o payload de A de volta para o próprio A no tópico onde A escuta B
         let reflected = core_a.open_signaling_payload(device_id_b, sealed).unwrap();
-        assert_eq!(reflected, None, "payload refletido com direção trocada não deve abrir");
+        assert_eq!(
+            reflected, None,
+            "payload refletido com direção trocada não deve abrir"
+        );
     }
 }

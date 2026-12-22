@@ -33,9 +33,8 @@ pub const REOPEN_LEN: usize = 1076;
 
 // O tamanho só esconde o sinal se for exatamente o de um envelope do bucket
 // menor, nos dois transportes (D23 põe a LAN nos mesmos buckets de sessão).
-const _: () = assert!(
-    REOPEN_LEN == COUNTER_LEN + DH_PUB_LEN + Transport::DataChannel.buckets()[0] + TAG_LEN
-);
+const _: () =
+    assert!(REOPEN_LEN == COUNTER_LEN + DH_PUB_LEN + Transport::DataChannel.buckets()[0] + TAG_LEN);
 const _: () = assert!(Transport::DataChannel.buckets()[0] == Transport::LocalSocket.buckets()[0]);
 
 const TIMESTAMP_LEN: usize = 8;
@@ -120,7 +119,8 @@ impl ReplayGuard {
         // Um sinal só é aceito até `PAST + FUTURE` segundos depois de quando
         // foi carimbado; depois disso a janela já o recusa sozinha.
         let horizon = ACCEPTANCE_WINDOW_PAST_SECS + ACCEPTANCE_WINDOW_FUTURE_SECS;
-        self.seen.retain(|(_, at)| at.saturating_add(horizon) >= now);
+        self.seen
+            .retain(|(_, at)| at.saturating_add(horizon) >= now);
         if self.seen.iter().any(|(seen, _)| *seen == nonce) || self.seen.len() >= MAX_SEEN {
             return false;
         }
@@ -176,7 +176,13 @@ mod tests {
         let early = 1_000 - ACCEPTANCE_WINDOW_FUTURE_SECS - 1;
         assert!(open_at(&key(), Direction::B2A, late, &sealed).is_err());
         assert!(open_at(&key(), Direction::B2A, early, &sealed).is_err());
-        assert!(open_at(&key(), Direction::B2A, 1_000 + ACCEPTANCE_WINDOW_PAST_SECS, &sealed).is_ok());
+        assert!(open_at(
+            &key(),
+            Direction::B2A,
+            1_000 + ACCEPTANCE_WINDOW_PAST_SECS,
+            &sealed
+        )
+        .is_ok());
     }
 
     #[test]
@@ -197,7 +203,10 @@ mod tests {
                 let mut tampered = sealed.clone();
                 tampered[byte] ^= 1 << bit;
                 assert!(
-                    matches!(open_at(&key(), Direction::B2A, 1_000, &tampered), Err(Error::AeadFailure)),
+                    matches!(
+                        open_at(&key(), Direction::B2A, 1_000, &tampered),
+                        Err(Error::AeadFailure)
+                    ),
                     "byte {byte} bit {bit} passou"
                 );
             }

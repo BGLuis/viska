@@ -34,7 +34,13 @@ pub const ACCEPTANCE_WINDOW_FUTURE_SECS: u64 = 60;
 /// O carimbo de tempo atual é incluído no início do plaintext e o material de tópico
 /// é autenticado via AAD (S-12).
 pub fn seal(k_sig: &Key, dir: Direction, epoch: u64, payload: &[u8]) -> Result<Vec<u8>> {
-    seal_at(k_sig, dir, epoch, crate::util::time::unix_seconds(), payload)
+    seal_at(
+        k_sig,
+        dir,
+        epoch,
+        crate::util::time::unix_seconds(),
+        payload,
+    )
 }
 
 /// Como [`seal`], permitindo especificar o carimbo de tempo para testes determinísticos.
@@ -62,7 +68,11 @@ pub fn seal_at(
 
     let aad = topic::aad(dir, epoch);
     aead::seal_xchacha(k_sig, &aad, &mut buffer)?;
-    debug_assert_eq!(buffer.len(), SEALED_LEN, "seal_xchacha deveria produzir nonce+PLAINTEXT_LEN+tag");
+    debug_assert_eq!(
+        buffer.len(),
+        SEALED_LEN,
+        "seal_xchacha deveria produzir nonce+PLAINTEXT_LEN+tag"
+    );
     Ok(buffer)
 }
 
@@ -75,13 +85,7 @@ pub fn open(k_sig: &Key, dir: Direction, epoch: u64, bytes: &[u8]) -> Result<Vec
 }
 
 /// Como [`open`], permitindo especificar o instante de referência para validação temporal.
-pub fn open_at(
-    k_sig: &Key,
-    dir: Direction,
-    epoch: u64,
-    now: u64,
-    bytes: &[u8],
-) -> Result<Vec<u8>> {
+pub fn open_at(k_sig: &Key, dir: Direction, epoch: u64, now: u64, bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() != SEALED_LEN {
         return Err(Error::AeadFailure);
     }
@@ -90,14 +94,8 @@ pub fn open_at(
     let mut buffer = bytes.to_vec();
     aead::open_xchacha(k_sig, &aad, &mut buffer)?;
 
-    let timestamp_bytes = buffer
-        .get(..TIMESTAMP_LEN)
-        .ok_or(Error::AeadFailure)?;
-    let timestamp = u64::from_be_bytes(
-        timestamp_bytes
-            .try_into()
-            .map_err(|_| Error::AeadFailure)?,
-    );
+    let timestamp_bytes = buffer.get(..TIMESTAMP_LEN).ok_or(Error::AeadFailure)?;
+    let timestamp = u64::from_be_bytes(timestamp_bytes.try_into().map_err(|_| Error::AeadFailure)?);
 
     // Validação da janela de aceitação temporal: carimbo muito velho ou muito no futuro
     // falha com Error::AeadFailure para não abrir oráculo.
@@ -109,10 +107,12 @@ pub fn open_at(
 
     let len_bytes = buffer
         .get(TIMESTAMP_LEN..HEADER_LEN)
-        .ok_or(Error::Malformed("prefixo de comprimento ausente no payload decifrado"))?;
-    let real_len = read_u16(len_bytes)
-        .ok_or(Error::Malformed("prefixo de comprimento ausente no payload decifrado"))?
-        as usize;
+        .ok_or(Error::Malformed(
+            "prefixo de comprimento ausente no payload decifrado",
+        ))?;
+    let real_len = read_u16(len_bytes).ok_or(Error::Malformed(
+        "prefixo de comprimento ausente no payload decifrado",
+    ))? as usize;
     let end = HEADER_LEN
         .checked_add(real_len)
         .ok_or(Error::Malformed("overflow calculando o fim do payload"))?;
@@ -149,7 +149,10 @@ mod tests {
     fn empty_payload_is_accepted_and_decrypts_empty() {
         let k_sig = chave_de_teste();
         let sealed = seal(&k_sig, Direction::A2B, 100, b"").unwrap();
-        assert_eq!(open(&k_sig, Direction::A2B, 100, &sealed).unwrap(), Vec::<u8>::new());
+        assert_eq!(
+            open(&k_sig, Direction::A2B, 100, &sealed).unwrap(),
+            Vec::<u8>::new()
+        );
     }
 
     #[test]
@@ -158,7 +161,11 @@ mod tests {
         for len in [0, 1, 50, MAX_PAYLOAD_LEN] {
             let payload = vec![0xABu8; len];
             let sealed = seal(&k_sig, Direction::A2B, 100, &payload).unwrap();
-            assert_eq!(sealed.len(), SEALED_LEN, "tamanho errado para payload de {len} bytes");
+            assert_eq!(
+                sealed.len(),
+                SEALED_LEN,
+                "tamanho errado para payload de {len} bytes"
+            );
         }
     }
 

@@ -57,6 +57,7 @@ silêncio, e não "conserte" um desvio de volta para a spec original sem antes l
 
 ```bash
 # Núcleo Rust (rodar de dentro de rust/)
+cargo fmt --check
 cargo test
 cargo clippy --workspace --all-targets -- -D warnings # zero avisos é o critério
 cargo build --all-features

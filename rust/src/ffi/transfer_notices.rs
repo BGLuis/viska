@@ -103,7 +103,11 @@ impl Core {
     /// [`TransferEventKind::NoticeReady`]. `None` se a lápide não existe mais,
     /// é de outro contato ou a sessão não cifra agora: o próximo pedido tenta
     /// de novo.
-    pub fn seal_end_notice(&self, peer_device_id: Vec<u8>, file_id: Vec<u8>) -> Result<Option<Vec<u8>>, FfiError> {
+    pub fn seal_end_notice(
+        &self,
+        peer_device_id: Vec<u8>,
+        file_id: Vec<u8>,
+    ) -> Result<Option<Vec<u8>>, FfiError> {
         let device_id = to_device_id(peer_device_id)?;
         let file_id = to_file_id(file_id)?;
         // Declarado antes do lock de sessões, de propósito: é solto depois dele.
@@ -142,7 +146,8 @@ impl Core {
         let Some(stored) = self.store.find_file_transfer(&file_id)? else {
             return Ok(());
         };
-        if stored.direction != Direction::Receiving || stored.contact_device_id != contact_device_id {
+        if stored.direction != Direction::Receiving || stored.contact_device_id != contact_device_id
+        {
             return Ok(());
         }
         self.store

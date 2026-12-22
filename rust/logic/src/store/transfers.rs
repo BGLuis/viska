@@ -182,9 +182,14 @@ pub fn list_due(
                 let direction: i64 = row.get(2)?;
                 let offer_expired: bool = row.get(3)?;
                 Ok(DueTransfer {
-                    file_id: file_id.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
-                    contact_device_id: contact.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
-                    direction: Direction::from_i64(direction).map_err(|_| rusqlite::Error::InvalidQuery)?,
+                    file_id: file_id
+                        .try_into()
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                    contact_device_id: contact
+                        .try_into()
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                    direction: Direction::from_i64(direction)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
                     offer_expired,
                 })
             },
@@ -199,7 +204,10 @@ pub fn list_due(
 
 /// Envios ainda sem resposta do contato: o que ocupa a fila offline (D30),
 /// sem tirar segredo do banco.
-pub fn count_unanswered_sending(conn: &rusqlite::Connection, contact_device_id: &[u8; 16]) -> Result<usize> {
+pub fn count_unanswered_sending(
+    conn: &rusqlite::Connection,
+    contact_device_id: &[u8; 16],
+) -> Result<usize> {
     let count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM file_transfers
@@ -331,13 +339,20 @@ pub fn retire(
         rusqlite::params![file_id.as_slice(), notice as i64, retention_secs],
     )
     .map_err(|_| Error::Store)?;
-    tx.execute("DELETE FROM file_transfers WHERE file_id = ?1", [file_id.as_slice()])
-        .map_err(|_| Error::Store)?;
+    tx.execute(
+        "DELETE FROM file_transfers WHERE file_id = ?1",
+        [file_id.as_slice()],
+    )
+    .map_err(|_| Error::Store)?;
     tx.commit().map_err(|_| Error::Store)
 }
 
 /// A lápide de `file_id`, se ainda não venceu em `now`.
-pub fn find_tombstone(conn: &rusqlite::Connection, file_id: &[u8; 16], now: i64) -> Result<Option<Tombstone>> {
+pub fn find_tombstone(
+    conn: &rusqlite::Connection,
+    file_id: &[u8; 16],
+    now: i64,
+) -> Result<Option<Tombstone>> {
     let row = conn
         .query_row(
             "SELECT contact_device_id, notice FROM ended_transfers
@@ -358,8 +373,11 @@ pub fn find_tombstone(conn: &rusqlite::Connection, file_id: &[u8; 16], now: i64)
 
 /// Apaga as lápides vencidas em `now`.
 pub fn delete_expired_tombstones(conn: &rusqlite::Connection, now: i64) -> Result<()> {
-    conn.execute("DELETE FROM ended_transfers WHERE expires_at_unix_secs <= ?1", [now])
-        .map_err(|_| Error::Store)?;
+    conn.execute(
+        "DELETE FROM ended_transfers WHERE expires_at_unix_secs <= ?1",
+        [now],
+    )
+    .map_err(|_| Error::Store)?;
     Ok(())
 }
 
@@ -376,7 +394,9 @@ fn row_to_transfer(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTransfer> 
     let offered: i64 = row.get(9)?;
 
     Ok(StoredTransfer {
-        file_id: file_id.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
+        file_id: file_id
+            .try_into()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?,
         direction: Direction::from_i64(direction).map_err(|_| rusqlite::Error::InvalidQuery)?,
         contact_device_id: contact_device_id
             .try_into()
@@ -432,7 +452,10 @@ mod tests {
         assert_eq!(found.direction, Direction::Sending);
         assert_eq!(found.contact_device_id, contact);
         assert_eq!(found.manifest_cbor, b"manifesto-cbor");
-        assert_eq!(found.transfer_secret.as_slice(), b"segredo-de-32-bytes-ou-nao");
+        assert_eq!(
+            found.transfer_secret.as_slice(),
+            b"segredo-de-32-bytes-ou-nao"
+        );
         assert!(!found.answered);
         assert!(found.offered);
         assert_eq!(found.created_at_unix_secs, 1000);
@@ -479,8 +502,8 @@ mod tests {
             ([2u8; 16], Direction::Sending, TransferKind::File, 100), // respondida: não vence
             ([3u8; 16], Direction::Sending, TransferKind::Audio, 100), // voz sem resposta: vence igual
             ([4u8; 16], Direction::Receiving, TransferKind::File, 100), // recebimento: sem prazo de oferta
-            ([5u8; 16], Direction::Receiving, TransferKind::File, 10), // passou do teto
-            ([6u8; 16], Direction::Sending, TransferKind::File, 500), // ainda no prazo
+            ([5u8; 16], Direction::Receiving, TransferKind::File, 10),  // passou do teto
+            ([6u8; 16], Direction::Sending, TransferKind::File, 500),   // ainda no prazo
         ];
         for (id, direction, kind, at) in rows {
             insert(&conn, &id, direction, &contact, b"m", b"s", at, kind, true).unwrap();
@@ -506,10 +529,54 @@ mod tests {
     fn counts_only_unanswered_sends_of_the_contact() {
         let contact = [8u8; 16];
         let conn = conn_with_contact(contact);
-        insert(&conn, &[1u8; 16], Direction::Sending, &contact, b"m", b"s", 1, TransferKind::File, false).unwrap();
-        insert(&conn, &[2u8; 16], Direction::Sending, &contact, b"m", b"s", 1, TransferKind::Audio, false).unwrap();
-        insert(&conn, &[3u8; 16], Direction::Sending, &contact, b"m", b"s", 1, TransferKind::File, true).unwrap();
-        insert(&conn, &[4u8; 16], Direction::Receiving, &contact, b"m", b"s", 1, TransferKind::File, false).unwrap();
+        insert(
+            &conn,
+            &[1u8; 16],
+            Direction::Sending,
+            &contact,
+            b"m",
+            b"s",
+            1,
+            TransferKind::File,
+            false,
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &[2u8; 16],
+            Direction::Sending,
+            &contact,
+            b"m",
+            b"s",
+            1,
+            TransferKind::Audio,
+            false,
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &[3u8; 16],
+            Direction::Sending,
+            &contact,
+            b"m",
+            b"s",
+            1,
+            TransferKind::File,
+            true,
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &[4u8; 16],
+            Direction::Receiving,
+            &contact,
+            b"m",
+            b"s",
+            1,
+            TransferKind::File,
+            false,
+        )
+        .unwrap();
         mark_answered(&conn, &[3u8; 16]).unwrap();
 
         assert_eq!(count_unanswered_sending(&conn, &contact).unwrap(), 2);
@@ -520,8 +587,18 @@ mod tests {
     fn debug_never_prints_the_transfer_secret() {
         let contact = [7u8; 16];
         let conn = conn_with_contact(contact);
-        insert(&conn, &[3u8; 16], Direction::Sending, &contact, b"m", b"segredo-visivel", 0, TransferKind::File, false)
-            .unwrap();
+        insert(
+            &conn,
+            &[3u8; 16],
+            Direction::Sending,
+            &contact,
+            b"m",
+            b"segredo-visivel",
+            0,
+            TransferKind::File,
+            false,
+        )
+        .unwrap();
         let shown = format!("{:?}", find(&conn, &[3u8; 16]).unwrap().unwrap());
         assert!(!shown.contains("segredo-visivel"));
         assert!(!shown.contains(&format!("{:?}", b"segredo-visivel".to_vec())));
@@ -543,9 +620,42 @@ mod tests {
         let recebendo_de_a = [1u8; 16];
         let enviando_para_a = [2u8; 16];
         let recebendo_de_b = [3u8; 16];
-        insert(&conn, &recebendo_de_a, Direction::Receiving, &contact_a, b"m", b"s", 0, TransferKind::File, false).unwrap();
-        insert(&conn, &enviando_para_a, Direction::Sending, &contact_a, b"m", b"s", 1, TransferKind::File, true).unwrap();
-        insert(&conn, &recebendo_de_b, Direction::Receiving, &contact_b, b"m", b"s", 2, TransferKind::File, false).unwrap();
+        insert(
+            &conn,
+            &recebendo_de_a,
+            Direction::Receiving,
+            &contact_a,
+            b"m",
+            b"s",
+            0,
+            TransferKind::File,
+            false,
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &enviando_para_a,
+            Direction::Sending,
+            &contact_a,
+            b"m",
+            b"s",
+            1,
+            TransferKind::File,
+            true,
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &recebendo_de_b,
+            Direction::Receiving,
+            &contact_b,
+            b"m",
+            b"s",
+            2,
+            TransferKind::File,
+            false,
+        )
+        .unwrap();
 
         let ofertas_de_a = list_for_contact(&conn, &contact_a, Direction::Receiving).unwrap();
         assert_eq!(ofertas_de_a.len(), 1);
@@ -558,8 +668,30 @@ mod tests {
         let conn = conn_with_contact(contact);
         let a = [1u8; 16];
         let b = [2u8; 16];
-        insert(&conn, &a, Direction::Sending, &contact, b"m", b"s", 0, TransferKind::File, false).unwrap();
-        insert(&conn, &b, Direction::Receiving, &contact, b"m", b"s", 0, TransferKind::Audio, false).unwrap();
+        insert(
+            &conn,
+            &a,
+            Direction::Sending,
+            &contact,
+            b"m",
+            b"s",
+            0,
+            TransferKind::File,
+            false,
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &b,
+            Direction::Receiving,
+            &contact,
+            b"m",
+            b"s",
+            0,
+            TransferKind::Audio,
+            false,
+        )
+        .unwrap();
 
         let mut ids = list_active_file_ids(&conn).unwrap();
         ids.sort();
@@ -568,20 +700,39 @@ mod tests {
         assert_eq!(ids, expected);
     }
 
-
     #[test]
     fn retire_swaps_the_row_for_a_tombstone_that_expires_with_the_row() {
         let contact = [1u8; 16];
         let conn = conn_with_contact(contact);
         let file_id = [9u8; 16];
-        insert(&conn, &file_id, Direction::Receiving, &contact, b"m", b"s", 1000, TransferKind::File, true).unwrap();
+        insert(
+            &conn,
+            &file_id,
+            Direction::Receiving,
+            &contact,
+            b"m",
+            b"s",
+            1000,
+            TransferKind::File,
+            true,
+        )
+        .unwrap();
 
         retire(&conn, &file_id, EndNotice::Complete, 500).unwrap();
 
         assert!(find(&conn, &file_id).unwrap().is_none());
         let tombstone = find_tombstone(&conn, &file_id, 1499).unwrap().unwrap();
-        assert_eq!(tombstone, Tombstone { contact_device_id: contact, notice: EndNotice::Complete });
-        assert!(find_tombstone(&conn, &file_id, 1500).unwrap().is_none(), "vence com a linha");
+        assert_eq!(
+            tombstone,
+            Tombstone {
+                contact_device_id: contact,
+                notice: EndNotice::Complete
+            }
+        );
+        assert!(
+            find_tombstone(&conn, &file_id, 1500).unwrap().is_none(),
+            "vence com a linha"
+        );
         delete_expired_tombstones(&conn, 1499).unwrap();
         assert!(find_tombstone(&conn, &file_id, 0).unwrap().is_some());
         delete_expired_tombstones(&conn, 1500).unwrap();

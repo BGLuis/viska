@@ -130,7 +130,10 @@ mod tests {
         let wake = ExpiryWake::default();
         wake.poke();
         let state = wake.state.lock().unwrap();
-        assert!(state.poked, "o aviso fica marcado até a thread refazer a conta");
+        assert!(
+            state.poked,
+            "o aviso fica marcado até a thread refazer a conta"
+        );
     }
 
     #[test]
@@ -145,7 +148,10 @@ mod tests {
 
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while Arc::strong_count(&store) > 1 {
-            assert!(std::time::Instant::now() < deadline, "a thread não largou o Store");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "a thread não largou o Store"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }

@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use zeroize::Zeroizing;
 
+use crate::expiry::ExpiryWake;
 use crate::ffi::error::FfiError;
 use crate::ffi::transfer::UnconfirmedOffer;
 use crate::ffi::transfer_handles::TransferHandle;
 use crate::ffi::types::{ContactDto, SafetyNumberDto, SealedNoticeDto};
-use crate::expiry::ExpiryWake;
 use crate::message_events::MessageEvents;
 use crate::session_events::SessionEvents;
 use crate::transfer_events::TransferEvents;
@@ -169,7 +169,10 @@ impl Core {
     /// as sessões sumirem, para o Dart enviar depois de trancar. Melhor esforço.
     pub fn lock(&self) -> Result<Vec<SealedNoticeDto>, FfiError> {
         let notices = self.seal_lock_notices();
-        self.sessions.lock().map_err(|_| FfiError::Internal)?.clear();
+        self.sessions
+            .lock()
+            .map_err(|_| FfiError::Internal)?
+            .clear();
         // O Dart não pode seguir achando que há sessão estabelecida.
         self.publish_all_sessions();
         self.clear_unconfirmed_offers()?;
@@ -177,14 +180,20 @@ impl Core {
         // acordaria o laço com o handle ainda lá, e ele voltaria a dormir o teto
         // inteiro sem segundo sinal. O contato se acha agora, com o banco aberto.
         let sending = self.send_pump_targets();
-        self.transfers.lock().map_err(|_| FfiError::Internal)?.clear();
+        self.transfers
+            .lock()
+            .map_err(|_| FfiError::Internal)?
+            .clear();
         reset_inflight_state(&self.store);
 
         self.store.close()?;
         // De novo, com o banco já fechado: uma retomada que estava lendo o
         // arquivo durante o bloqueio pode ter inserido um handle depois da
         // primeira limpeza, e `install_handle` só recusa vendo o banco fechado.
-        self.transfers.lock().map_err(|_| FfiError::Internal)?.clear();
+        self.transfers
+            .lock()
+            .map_err(|_| FfiError::Internal)?
+            .clear();
         for (contact, file_id) in sending {
             self.emit_chunk_released(contact, file_id);
         }
@@ -294,15 +303,26 @@ impl Core {
     }
 
     /// Valida o payload lido pela câmera ou recebido por proximidade e persiste o contato.
-    pub fn pair_from_qr(&self, payload: Vec<u8>, nickname: Option<String>) -> Result<ContactDto, FfiError> {
+    pub fn pair_from_qr(
+        &self,
+        payload: Vec<u8>,
+        nickname: Option<String>,
+    ) -> Result<ContactDto, FfiError> {
         self.ensure_not_locked()?;
         let id = self.identity.read().map_err(|_| FfiError::Internal)?;
         let candidate = pairing::decode_qr(&payload, &id.public())?;
         let suite_id = *payload.first().ok_or(FfiError::QrMalformed)?;
         let paired_at = viska_proto::util::time::unix_seconds() as i64;
-        self.store.insert_contact_with_suite(&candidate, paired_at, nickname.as_deref(), suite_id)?;
+        self.store.insert_contact_with_suite(
+            &candidate,
+            paired_at,
+            nickname.as_deref(),
+            suite_id,
+        )?;
 
-        Ok(ContactDto::from_identity(&candidate, paired_at, nickname, false))
+        Ok(ContactDto::from_identity(
+            &candidate, paired_at, nickname, false,
+        ))
     }
 
     /// Re-pareamento presencial com um contato existente (§10, D24):
@@ -328,7 +348,12 @@ impl Core {
             .store
             .find_contact(&candidate.device_id)?
             .ok_or(FfiError::ContactNotFound)?;
-        Ok(ContactDto::from_identity(&contact, paired_at, nickname, is_verified))
+        Ok(ContactDto::from_identity(
+            &contact,
+            paired_at,
+            nickname,
+            is_verified,
+        ))
     }
 
     /// Todos os contatos já pareados.
@@ -337,7 +362,9 @@ impl Core {
         let contacts = self.store.list_contacts()?;
         Ok(contacts
             .into_iter()
-            .map(|(identity, paired_at, nickname, is_verified)| ContactDto::from_identity(&identity, paired_at, nickname, is_verified))
+            .map(|(identity, paired_at, nickname, is_verified)| {
+                ContactDto::from_identity(&identity, paired_at, nickname, is_verified)
+            })
             .collect())
     }
 
@@ -361,7 +388,11 @@ impl Core {
     }
 
     /// Define se o contato foi verificado (true/false) após conferência do Safety Number.
-    pub fn verify_contact(&self, contact_device_id: Vec<u8>, verified: bool) -> Result<(), FfiError> {
+    pub fn verify_contact(
+        &self,
+        contact_device_id: Vec<u8>,
+        verified: bool,
+    ) -> Result<(), FfiError> {
         self.ensure_not_locked()?;
         let device_id: [u8; 16] = contact_device_id
             .try_into()
@@ -373,7 +404,8 @@ impl Core {
             None
         };
 
-        self.store.set_contact_verified(&device_id, verified, current_sn.as_deref())?;
+        self.store
+            .set_contact_verified(&device_id, verified, current_sn.as_deref())?;
         Ok(())
     }
 
@@ -437,7 +469,10 @@ impl Core {
     /// Retorna `DEFAULT_AUTO_ACCEPT_FILE_SIZE_LIMIT` se não configurado.
     pub fn auto_accept_file_size_limit(&self) -> Result<u64, FfiError> {
         self.ensure_not_locked()?;
-        if let Some(val_str) = self.store.get_config(crate::ffi::transfer::CONFIG_KEY_AUTO_ACCEPT_FILE_SIZE_LIMIT)? {
+        if let Some(val_str) = self
+            .store
+            .get_config(crate::ffi::transfer::CONFIG_KEY_AUTO_ACCEPT_FILE_SIZE_LIMIT)?
+        {
             if let Ok(limit) = val_str.trim().parse::<u64>() {
                 return Ok(limit);
             }
@@ -456,7 +491,11 @@ impl Core {
     }
 
     /// Altera o apelido local de um contato já pareado.
-    pub fn set_contact_nickname(&self, contact_device_id: Vec<u8>, nickname: String) -> Result<(), FfiError> {
+    pub fn set_contact_nickname(
+        &self,
+        contact_device_id: Vec<u8>,
+        nickname: String,
+    ) -> Result<(), FfiError> {
         self.ensure_not_locked()?;
         let device_id: [u8; 16] = contact_device_id
             .try_into()
@@ -490,7 +529,8 @@ impl Core {
     ) -> Result<(), FfiError> {
         self.ensure_not_locked()?;
         let now = viska_proto::util::time::unix_seconds() as i64;
-        self.store.add_reaction(target_msg_id, &contact_device_id, &emoji, now)?;
+        self.store
+            .add_reaction(target_msg_id, &contact_device_id, &emoji, now)?;
         Ok(())
     }
 
@@ -503,7 +543,12 @@ impl Core {
     ) -> Result<bool, FfiError> {
         self.ensure_not_locked()?;
         let now = viska_proto::util::time::unix_seconds() as i64;
-        let matched = self.store.add_reaction_by_target(&target_global_id, &contact_device_id, &emoji, now)?;
+        let matched = self.store.add_reaction_by_target(
+            &target_global_id,
+            &contact_device_id,
+            &emoji,
+            now,
+        )?;
         Ok(matched.is_some())
     }
 
@@ -525,7 +570,11 @@ impl Core {
     }
 
     /// Restaura backup cifrado a partir de frase mnemônica de 24 palavras e arquivo .viskasafe.
-    pub fn restore_encrypted_backup(&self, src_path: String, mnemonic: String) -> Result<(), FfiError> {
+    pub fn restore_encrypted_backup(
+        &self,
+        src_path: String,
+        mnemonic: String,
+    ) -> Result<(), FfiError> {
         self.ensure_not_locked()?;
         let bundle = Zeroizing::new(
             viska_proto::backup::restore_backup_from_file(Path::new(&src_path), &mnemonic)
@@ -553,11 +602,13 @@ impl Core {
                 .mode(0o600)
                 .open(&master_key_path)
                 .map_err(|_| FfiError::Internal)?;
-            file.write_all(restored_master_secret.as_slice()).map_err(|_| FfiError::Internal)?;
+            file.write_all(restored_master_secret.as_slice())
+                .map_err(|_| FfiError::Internal)?;
         }
         #[cfg(not(unix))]
         {
-            std::fs::write(&master_key_path, restored_master_secret.as_slice()).map_err(|_| FfiError::Internal)?;
+            std::fs::write(&master_key_path, restored_master_secret.as_slice())
+                .map_err(|_| FfiError::Internal)?;
         }
         // Zera já, antes das operações de arquivo seguintes, em vez de esperar o fim do escopo.
         drop(restored_master_secret);
@@ -575,10 +626,16 @@ impl Core {
             let mut id_guard = self.identity.write().map_err(|_| FfiError::Internal)?;
             *id_guard = new_id;
         }
-        self.sessions.lock().map_err(|_| FfiError::Internal)?.clear();
+        self.sessions
+            .lock()
+            .map_err(|_| FfiError::Internal)?
+            .clear();
         // A identidade mudou: o Dart não pode seguir achando que há sessão.
         self.publish_all_sessions();
-        self.transfers.lock().map_err(|_| FfiError::Internal)?.clear();
+        self.transfers
+            .lock()
+            .map_err(|_| FfiError::Internal)?
+            .clear();
         Ok(())
     }
 }
@@ -621,8 +678,12 @@ mod tests {
         let core_a = open_core(&dir_a);
         let core_b = open_core(&dir_b);
 
-        let contact_of_a_seen_by_b = core_b.pair_from_qr(core_a.my_qr_payload(), Some("Alice".to_string())).unwrap();
-        let contact_of_b_seen_by_a = core_a.pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string())).unwrap();
+        let contact_of_a_seen_by_b = core_b
+            .pair_from_qr(core_a.my_qr_payload(), Some("Alice".to_string()))
+            .unwrap();
+        let contact_of_b_seen_by_a = core_a
+            .pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string()))
+            .unwrap();
 
         assert_eq!(
             contact_of_a_seen_by_b.signing_pubkey,
@@ -636,14 +697,19 @@ mod tests {
         assert_eq!(contact_of_b_seen_by_a.nickname.as_deref(), Some("Bob"));
 
         // Altera apelido de contato
-        core_a.set_contact_nickname(core_b.my_device_id(), "Bob Amigo".to_string()).unwrap();
+        core_a
+            .set_contact_nickname(core_b.my_device_id(), "Bob Amigo".to_string())
+            .unwrap();
         let contacts_a = core_a.list_contacts().unwrap();
         assert_eq!(contacts_a[0].nickname.as_deref(), Some("Bob Amigo"));
 
         // Configuração de apelido próprio
         assert_eq!(core_a.my_nickname().unwrap(), None);
         core_a.set_my_nickname("Alice Santos".to_string()).unwrap();
-        assert_eq!(core_a.my_nickname().unwrap().as_deref(), Some("Alice Santos"));
+        assert_eq!(
+            core_a.my_nickname().unwrap().as_deref(),
+            Some("Alice Santos")
+        );
 
         // SAS de 6 dígitos calculado é idêntico em A e B
         let sas_a = core_a.compute_sas_code(core_b.my_qr_payload()).unwrap();
@@ -681,7 +747,10 @@ mod tests {
         let mut payload = core_a.my_qr_payload();
         payload.pop();
 
-        assert_eq!(core_b.pair_from_qr(payload, None), Err(FfiError::QrMalformed));
+        assert_eq!(
+            core_b.pair_from_qr(payload, None),
+            Err(FfiError::QrMalformed)
+        );
     }
 
     #[test]
@@ -751,10 +820,7 @@ mod tests {
         core_a
             .set_ephemeral_ttl(contact.device_id.clone(), 0)
             .unwrap();
-        assert_eq!(
-            core_a.get_ephemeral_ttl(contact.device_id).unwrap(),
-            0
-        );
+        assert_eq!(core_a.get_ephemeral_ttl(contact.device_id).unwrap(), 0);
     }
 
     #[test]
@@ -818,8 +884,12 @@ mod tests {
         let core_b = open_core(&dir_b);
 
         core_a.set_my_nickname("Alice".to_string()).unwrap();
-        let contact = core_a.pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string())).unwrap();
-        core_a.set_ephemeral_ttl(contact.device_id.clone(), 300).unwrap();
+        let contact = core_a
+            .pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string()))
+            .unwrap();
+        core_a
+            .set_ephemeral_ttl(contact.device_id.clone(), 300)
+            .unwrap();
 
         // Exporta backup
         let backup_path = dir_a.path().join("backup.viskasafe");
@@ -834,7 +904,11 @@ mod tests {
         let dir_c = tempfile::tempdir().unwrap();
         let core_c = open_core(&dir_c);
         let mut wrong_words = words.clone();
-        wrong_words[0] = if wrong_words[0] == "casa" { "mesa" } else { "casa" };
+        wrong_words[0] = if wrong_words[0] == "casa" {
+            "mesa"
+        } else {
+            "casa"
+        };
         assert_eq!(
             core_c.restore_encrypted_backup(
                 backup_path.to_str().unwrap().to_string(),
@@ -867,7 +941,12 @@ mod tests {
         let contacts_c = core_c.list_contacts().unwrap();
         assert_eq!(contacts_c.len(), 1);
         assert_eq!(contacts_c[0].nickname.as_deref(), Some("Bob"));
-        assert_eq!(core_c.get_ephemeral_ttl(contacts_c[0].device_id.clone()).unwrap(), 300);
+        assert_eq!(
+            core_c
+                .get_ephemeral_ttl(contacts_c[0].device_id.clone())
+                .unwrap(),
+            300
+        );
     }
 
     #[test]
@@ -877,15 +956,21 @@ mod tests {
         let core_a = open_core(&dir_a);
         let core_b = open_core(&dir_b);
 
-        let contact = core_a.pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string())).unwrap();
+        let contact = core_a
+            .pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string()))
+            .unwrap();
         let dev_id: [u8; 16] = contact.device_id.clone().try_into().unwrap();
         assert!(!contact.is_verified);
-        assert!(!core_a.is_contact_verified(contact.device_id.clone()).unwrap());
+        assert!(!core_a
+            .is_contact_verified(contact.device_id.clone())
+            .unwrap());
         assert!(!core_a.is_key_changed(contact.device_id.clone()).unwrap());
 
         // Verifica o contato
         core_a.verify_contact(dev_id.to_vec(), true).unwrap();
-        assert!(core_a.is_contact_verified(contact.device_id.clone()).unwrap());
+        assert!(core_a
+            .is_contact_verified(contact.device_id.clone())
+            .unwrap());
         assert!(!core_a.is_key_changed(contact.device_id.clone()).unwrap());
 
         let list = core_a.list_contacts().unwrap();
@@ -900,15 +985,22 @@ mod tests {
             signing: fake_public.signing,
             dh: fake_public.dh,
         };
-        core_a.store.update_contact_keys(&fake_contact_with_same_id, 2).unwrap();
+        core_a
+            .store
+            .update_contact_keys(&fake_contact_with_same_id, 2)
+            .unwrap();
 
         // Agora is_verified foi revogado para false e is_key_changed deve detectar true!
-        assert!(!core_a.is_contact_verified(contact.device_id.clone()).unwrap());
+        assert!(!core_a
+            .is_contact_verified(contact.device_id.clone())
+            .unwrap());
         assert!(core_a.is_key_changed(contact.device_id.clone()).unwrap());
 
         // Re-verificando o contato atualiza o Safety Number gravado e limpa o alerta
         core_a.verify_contact(dev_id.to_vec(), true).unwrap();
-        assert!(core_a.is_contact_verified(contact.device_id.clone()).unwrap());
+        assert!(core_a
+            .is_contact_verified(contact.device_id.clone())
+            .unwrap());
         assert!(!core_a.is_key_changed(contact.device_id.clone()).unwrap());
     }
 
@@ -920,15 +1012,20 @@ mod tests {
         // Insere contato e mensagem para testar reação
         let dir_b = tempfile::tempdir().unwrap();
         let core_b = open_core(&dir_b);
-        let contact = core.pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string())).unwrap();
+        let contact = core
+            .pair_from_qr(core_b.my_qr_payload(), Some("Bob".to_string()))
+            .unwrap();
         let dev_id: [u8; 16] = contact.device_id.try_into().unwrap();
 
-        let msg_id = core.store.insert_pending_message(
-            &dev_id,
-            viska_proto::wire::packet_type::PacketType::MsgText,
-            "Olá!",
-            1000,
-        ).unwrap();
+        let msg_id = core
+            .store
+            .insert_pending_message(
+                &dev_id,
+                viska_proto::wire::packet_type::PacketType::MsgText,
+                "Olá!",
+                1000,
+            )
+            .unwrap();
 
         // Adiciona reação via Core
         core.add_reaction(dev_id, msg_id, "❤️".to_string()).unwrap();
@@ -945,16 +1042,16 @@ mod tests {
 
         // Pareamento inicial legítimo de Bob no dispositivo de Alice
         let bob_payload = core_b.my_qr_payload();
-        let bob_contact = core_a.pair_from_qr(bob_payload, Some("Bob".to_string())).unwrap();
+        let bob_contact = core_a
+            .pair_from_qr(bob_payload, Some("Bob".to_string()))
+            .unwrap();
         let original_signing = bob_contact.signing_pubkey.clone();
         let original_dh = bob_contact.dh_pubkey.clone();
 
         // Atacante tenta re-parear com o mesmo device_id de Bob, mas com chaves geradas por outro nó
         let bob_dev_id: [u8; 16] = bob_contact.device_id.clone().try_into().unwrap();
         let attacker_identity = viska_proto::crypto::identity::LocalIdentity::from_parts(
-            bob_dev_id,
-            [0x42; 32],
-            [0x24; 32],
+            bob_dev_id, [0x42; 32], [0x24; 32],
         );
         let forged_payload = viska_proto::crypto::pairing::encode_qr(&attacker_identity);
 
@@ -975,9 +1072,9 @@ mod tests {
 
     #[test]
     fn repair_from_qr_end_to_end_upgrades_suite_evicts_stale_session_and_preserves_history() {
-        use viska_proto::crypto::suite::{set_suite_retired, set_test_suite_v2_enabled, Suite};
-        use viska_proto::crypto::pairing::encode_qr_with_suite;
         use viska_proto::crypto::identity::LocalIdentity;
+        use viska_proto::crypto::pairing::encode_qr_with_suite;
+        use viska_proto::crypto::suite::{set_suite_retired, set_test_suite_v2_enabled, Suite};
 
         let dir_a = tempfile::tempdir().unwrap();
         let dir_b = tempfile::tempdir().unwrap();
@@ -987,8 +1084,12 @@ mod tests {
         // Pareamento inicial legítimo na Suíte 1
         let bob_payload = core_b.my_qr_payload();
         let alice_payload = core_a.my_qr_payload();
-        let bob_contact = core_a.pair_from_qr(bob_payload, Some("Amigo Bob".to_string())).unwrap();
-        let alice_contact = core_b.pair_from_qr(alice_payload, Some("Alice".to_string())).unwrap();
+        let bob_contact = core_a
+            .pair_from_qr(bob_payload, Some("Amigo Bob".to_string()))
+            .unwrap();
+        let alice_contact = core_b
+            .pair_from_qr(alice_payload, Some("Alice".to_string()))
+            .unwrap();
 
         let bob_dev_id = bob_contact.device_id.clone();
         let alice_dev_id = alice_contact.device_id.clone();
@@ -1002,16 +1103,39 @@ mod tests {
         let status_b = core_b.ensure_session(alice_dev_id.clone()).unwrap();
         let (initiator_core, initiator_peer, responder_core, responder_peer, init_bytes) =
             match (status_a.outgoing_handshake, status_b.outgoing_handshake) {
-                (Some(init), None) => (&core_a, bob_dev_id.clone(), &core_b, alice_dev_id.clone(), init),
-                (None, Some(init)) => (&core_b, alice_dev_id.clone(), &core_a, bob_dev_id.clone(), init),
+                (Some(init), None) => (
+                    &core_a,
+                    bob_dev_id.clone(),
+                    &core_b,
+                    alice_dev_id.clone(),
+                    init,
+                ),
+                (None, Some(init)) => (
+                    &core_b,
+                    alice_dev_id.clone(),
+                    &core_a,
+                    bob_dev_id.clone(),
+                    init,
+                ),
                 other => panic!("exatamente um dos dois deveria ser iniciador: {other:?}"),
             };
-        let resp_bytes = responder_core.feed_handshake(responder_peer.clone(), init_bytes).unwrap().unwrap();
-        initiator_core.feed_handshake(initiator_peer.clone(), resp_bytes).unwrap();
+        let resp_bytes = responder_core
+            .feed_handshake(responder_peer.clone(), init_bytes)
+            .unwrap()
+            .unwrap();
+        initiator_core
+            .feed_handshake(initiator_peer.clone(), resp_bytes)
+            .unwrap();
 
         // Envia mensagem antes da aposentadoria (o iniciador do ratchet possui sending_chain pronta imediatamente)
-        let sealed_before = initiator_core.seal_outgoing_text(initiator_peer.clone(), "msg pre-reparo".to_string()).unwrap().bytes.unwrap();
-        responder_core.decrypt_incoming(responder_peer.clone(), sealed_before).unwrap();
+        let sealed_before = initiator_core
+            .seal_outgoing_text(initiator_peer.clone(), "msg pre-reparo".to_string())
+            .unwrap()
+            .bytes
+            .unwrap();
+        responder_core
+            .decrypt_incoming(responder_peer.clone(), sealed_before)
+            .unwrap();
 
         let msgs_before = core_a.list_messages(bob_dev_id.clone()).unwrap();
         assert_eq!(msgs_before.len(), 1);
@@ -1028,10 +1152,17 @@ mod tests {
         // Alice re-pareia Bob presencialmente com repair_from_qr
         let repaired = core_a.repair_from_qr(bob_v2_payload.to_vec()).unwrap();
         assert_eq!(repaired.device_id, bob_dev_id);
-        assert_eq!(repaired.nickname.as_deref(), Some("Amigo Bob"), "apelido deve ser preservado");
+        assert_eq!(
+            repaired.nickname.as_deref(),
+            Some("Amigo Bob"),
+            "apelido deve ser preservado"
+        );
         assert!(!repaired.is_verified, "is_verified deve ser resetado");
         assert!(!core_a.is_contact_verified(bob_dev_id.clone()).unwrap());
-        assert!(core_a.is_key_changed(bob_dev_id.clone()).unwrap(), "mudança de chave deve ser detectada");
+        assert!(
+            core_a.is_key_changed(bob_dev_id.clone()).unwrap(),
+            "mudança de chave deve ser detectada"
+        );
 
         // Histórico de mensagens anteriores de Alice permanece intacto
         let msgs_preserved = core_a.list_messages(bob_dev_id.clone()).unwrap();
@@ -1046,26 +1177,55 @@ mod tests {
         // Atualiza a identidade em B2 para bob_v2_id
         *core_b2.identity.write().unwrap() = bob_v2_id;
         // B2 pareia com Alice na suíte 2
-        let alice_v2_payload = encode_qr_with_suite(&core_a.identity.read().unwrap(), Suite::TestV2);
-        core_b2.pair_from_qr(alice_v2_payload.to_vec(), Some("Alice".to_string())).unwrap();
+        let alice_v2_payload =
+            encode_qr_with_suite(&core_a.identity.read().unwrap(), Suite::TestV2);
+        core_b2
+            .pair_from_qr(alice_v2_payload.to_vec(), Some("Alice".to_string()))
+            .unwrap();
 
         let status_v2_a = core_a.ensure_session(bob_dev_id.clone()).unwrap();
         let status_v2_b = core_b2.ensure_session(alice_dev_id.clone()).unwrap();
-        let (init_v2_core, init_v2_peer, resp_v2_core, resp_v2_peer, init_v2_bytes) =
-            match (status_v2_a.outgoing_handshake, status_v2_b.outgoing_handshake) {
-                (Some(init), None) => (&core_a, bob_dev_id.clone(), &core_b2, alice_dev_id.clone(), init),
-                (None, Some(init)) => (&core_b2, alice_dev_id.clone(), &core_a, bob_dev_id.clone(), init),
-                other => panic!("exatamente um dos dois deveria ser iniciador: {other:?}"),
-            };
+        let (init_v2_core, init_v2_peer, resp_v2_core, resp_v2_peer, init_v2_bytes) = match (
+            status_v2_a.outgoing_handshake,
+            status_v2_b.outgoing_handshake,
+        ) {
+            (Some(init), None) => (
+                &core_a,
+                bob_dev_id.clone(),
+                &core_b2,
+                alice_dev_id.clone(),
+                init,
+            ),
+            (None, Some(init)) => (
+                &core_b2,
+                alice_dev_id.clone(),
+                &core_a,
+                bob_dev_id.clone(),
+                init,
+            ),
+            other => panic!("exatamente um dos dois deveria ser iniciador: {other:?}"),
+        };
         assert_eq!(init_v2_bytes[0], 2, "INIT deve ser emitida na Suíte 2");
 
-        let resp_v2_bytes = resp_v2_core.feed_handshake(resp_v2_peer.clone(), init_v2_bytes).unwrap().unwrap();
+        let resp_v2_bytes = resp_v2_core
+            .feed_handshake(resp_v2_peer.clone(), init_v2_bytes)
+            .unwrap()
+            .unwrap();
         assert_eq!(resp_v2_bytes[0], 2, "RESP deve ser emitida na Suíte 2");
-        init_v2_core.feed_handshake(init_v2_peer.clone(), resp_v2_bytes).unwrap();
+        init_v2_core
+            .feed_handshake(init_v2_peer.clone(), resp_v2_bytes)
+            .unwrap();
 
         // Troca mensagem com sucesso na Suíte 2 (iniciador envia primeiro pacote com envio estabelecido)
-        let sealed_v2 = init_v2_core.seal_outgoing_text(init_v2_peer.clone(), "ola na suite 2".to_string()).unwrap().bytes.unwrap();
-        let incoming_v2 = resp_v2_core.decrypt_incoming(resp_v2_peer.clone(), sealed_v2).unwrap().unwrap();
+        let sealed_v2 = init_v2_core
+            .seal_outgoing_text(init_v2_peer.clone(), "ola na suite 2".to_string())
+            .unwrap()
+            .bytes
+            .unwrap();
+        let incoming_v2 = resp_v2_core
+            .decrypt_incoming(resp_v2_peer.clone(), sealed_v2)
+            .unwrap()
+            .unwrap();
         assert_eq!(incoming_v2.body, "ola na suite 2");
 
         // Limpeza

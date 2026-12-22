@@ -80,7 +80,10 @@ impl std::fmt::Debug for InnerPlaintext {
             .field("pn", &self.pn)
             .field("kem_ek", &self.kem_ek.is_some())
             .field("kem_ct", &self.kem_ct.is_some())
-            .field("body", &format_args!("<redigido: {} bytes>", self.body.len()))
+            .field(
+                "body",
+                &format_args!("<redigido: {} bytes>", self.body.len()),
+            )
             .finish()
     }
 }
@@ -248,7 +251,9 @@ mod tests {
 
     #[test]
     fn decoded_body_is_zeroizing() {
-        let bytes = amostra(PacketType::MsgText, false, false, b"x".to_vec()).encode(Transport::DataChannel).unwrap();
+        let bytes = amostra(PacketType::MsgText, false, false, b"x".to_vec())
+            .encode(Transport::DataChannel)
+            .unwrap();
         let decoded = InnerPlaintext::decode(&bytes, Transport::DataChannel).unwrap();
         // Trava de tipo: se `body` voltar a ser `Vec<u8>` simples, não compila.
         let _: &Zeroizing<Vec<u8>> = &decoded.body;

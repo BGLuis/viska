@@ -204,7 +204,11 @@ mod tests {
         let mut sorted = list.clone();
         sorted.sort_unstable();
         sorted.dedup();
-        assert_eq!(sorted.len(), 2048, "wordlist_pt_br.txt tem palavra repetida");
+        assert_eq!(
+            sorted.len(),
+            2048,
+            "wordlist_pt_br.txt tem palavra repetida"
+        );
     }
 
     #[test]

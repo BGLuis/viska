@@ -173,6 +173,8 @@ mod tests {
         let hex_name = instance_name_hex(&beacon);
 
         assert_eq!(hex_name.len(), BEACON_LEN * 2);
-        assert!(hex_name.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(hex_name
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
     }
 }

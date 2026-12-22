@@ -6,9 +6,9 @@
 //! 256 bits de entropia CSPRNG (`crate::util::rng`), codificados em uma frase
 //! semente canônica de 24 palavras (BIP-39).
 
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
-use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
 use crate::crypto::aead;
@@ -69,7 +69,9 @@ pub fn entropy_to_mnemonic(entropy: &[u8; 32]) -> String {
 pub fn mnemonic_to_entropy(mnemonic: &str) -> Result<[u8; 32]> {
     let word_list: Vec<&str> = mnemonic.split_whitespace().collect();
     if word_list.len() != MNEMONIC_WORD_COUNT {
-        return Err(Error::Malformed("mnemônico deve ter exatamente 24 palavras"));
+        return Err(Error::Malformed(
+            "mnemônico deve ter exatamente 24 palavras",
+        ));
     }
 
     let pt = wordlist_pt_br();

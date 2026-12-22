@@ -143,7 +143,9 @@ pub(crate) const SYMBOL_DATA_AT: usize = SYMBOL_SYMBOL_ID_AT + 4;
 pub fn peek_wire_file_id(bytes: &[u8]) -> Result<[u8; FILE_ID_LEN]> {
     bytes
         .get(..FILE_ID_LEN)
-        .ok_or(Error::Malformed("pacote do canal file curto demais para file_id"))?
+        .ok_or(Error::Malformed(
+            "pacote do canal file curto demais para file_id",
+        ))?
         .try_into()
         .map_err(|_| Error::Malformed("pacote do canal file curto demais para file_id"))
 }
@@ -173,7 +175,9 @@ impl FileSymbol {
         let block_index = crate::util::encoding::read_u32(
             bytes
                 .get(SYMBOL_BLOCK_INDEX_AT..SYMBOL_SYMBOL_ID_AT)
-                .ok_or(Error::Malformed("FILE_SYMBOL curto demais para block_index"))?,
+                .ok_or(Error::Malformed(
+                    "FILE_SYMBOL curto demais para block_index",
+                ))?,
         )
         .expect("fatia de 4 bytes já garantida acima");
 
@@ -217,7 +221,8 @@ pub struct FileFeedback {
 
 impl FileFeedback {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(FEEDBACK_BITMAP_AT + self.blocks_completed.len().div_ceil(8));
+        let mut out =
+            Vec::with_capacity(FEEDBACK_BITMAP_AT + self.blocks_completed.len().div_ceil(8));
         out.extend_from_slice(&self.file_id);
         out.extend_from_slice(&self.block_index.to_be_bytes());
         out.extend_from_slice(&self.symbols_received.to_be_bytes());
@@ -237,7 +242,9 @@ impl FileFeedback {
         let block_index = crate::util::encoding::read_u32(
             bytes
                 .get(FEEDBACK_BLOCK_INDEX_AT..FEEDBACK_SYMBOLS_RECEIVED_AT)
-                .ok_or(Error::Malformed("FILE_FEEDBACK curto demais para block_index"))?,
+                .ok_or(Error::Malformed(
+                    "FILE_FEEDBACK curto demais para block_index",
+                ))?,
         )
         .expect("fatia de 4 bytes já garantida acima");
 
@@ -656,7 +663,9 @@ impl<R: Read> SendTransfer<R> {
             let skipped = std::io::copy(&mut (&mut self.file).take(len), &mut std::io::sink())
                 .map_err(|_| Error::Malformed("falha pulando bloco já recebido"))?;
             if skipped != len {
-                return Err(Error::Malformed("arquivo menor que o manifesto ao pular bloco"));
+                return Err(Error::Malformed(
+                    "arquivo menor que o manifesto ao pular bloco",
+                ));
             }
         }
         self.current_encoder = None;
@@ -728,7 +737,15 @@ impl ReceiveTransfer {
     ) -> Result<Self> {
         let key = staging::derive_staging_key(transfer_secret, &manifest.file_id);
         let staging = StagingWriter::create(staging_dir, manifest.file_id, key.clone())?;
-        Self::with_staging(manifest, kind, transfer_secret, key, staging, 0, blake3::Hasher::new())
+        Self::with_staging(
+            manifest,
+            kind,
+            transfer_secret,
+            key,
+            staging,
+            0,
+            blake3::Hasher::new(),
+        )
     }
 
     /// Retoma um recebimento a partir do `.staging` que sobreviveu a um
@@ -765,7 +782,15 @@ impl ReceiveTransfer {
                 hasher.update(plaintext);
             },
         )?;
-        Self::with_staging(manifest, kind, transfer_secret, key, staging, blocks_done, hasher)
+        Self::with_staging(
+            manifest,
+            kind,
+            transfer_secret,
+            key,
+            staging,
+            blocks_done,
+            hasher,
+        )
     }
 
     fn with_staging(
@@ -891,7 +916,11 @@ impl ReceiveTransfer {
     /// Por referência, não por valor: uma falha de E/S ao decifrar (disco cheio
     /// no destino) deixa a transferência completa e pronta para outra tentativa,
     /// sem receber nada de novo. Raiz divergente não melhora com outra tentativa.
-    pub fn finish(&mut self, staging_dir: &Path, mut destination: impl Write) -> Result<FileComplete> {
+    pub fn finish(
+        &mut self,
+        staging_dir: &Path,
+        mut destination: impl Write,
+    ) -> Result<FileComplete> {
         if !self.is_complete() {
             return Err(Error::InvalidState(
                 "finish chamado antes de todos os blocos completarem",
@@ -907,8 +936,13 @@ impl ReceiveTransfer {
 
         merkle::verify_root(&self.content_hasher.finalize(), &self.manifest.merkle_root)?;
 
-        StagingReader::open(staging_dir, self.manifest.file_id, self.key.clone(), self.manifest.file_size)?
-            .decrypt_to(&mut destination)?;
+        StagingReader::open(
+            staging_dir,
+            self.manifest.file_id,
+            self.key.clone(),
+            self.manifest.file_size,
+        )?
+        .decrypt_to(&mut destination)?;
 
         // O `.staging` fica: quem chama o apaga junto com a linha da
         // transferência, na mesma ordem de qualquer outro fim (§7.5). Apagá-lo
@@ -936,7 +970,11 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Cursor;
 
-    pub(crate) fn manifesto_de_teste(file_size: u64, symbol_size: u16, block_symbols: u16) -> (Manifest, Vec<u8>) {
+    pub(crate) fn manifesto_de_teste(
+        file_size: u64,
+        symbol_size: u16,
+        block_symbols: u16,
+    ) -> (Manifest, Vec<u8>) {
         let conteudo: Vec<u8> = (0..file_size).map(|i| (i % 253) as u8).collect();
         let root = merkle::merkle_root(Cursor::new(&conteudo)).unwrap();
         let block_bytes = symbol_size as u64 * block_symbols as u64;
@@ -973,18 +1011,29 @@ pub(crate) mod tests {
             transfer_secret,
             Cursor::new(original.clone()),
         );
-        let mut receiver =
-            ReceiveTransfer::start(manifest.clone(), TransferKind::File, transfer_secret, staging_dir.path()).unwrap();
+        let mut receiver = ReceiveTransfer::start(
+            manifest.clone(),
+            TransferKind::File,
+            transfer_secret,
+            staging_dir.path(),
+        )
+        .unwrap();
 
         for _ in 0..1000 {
             if receiver.is_complete() {
                 break;
             }
-            let symbol = sender.next_symbol().unwrap().expect("sem símbolos restantes antes de completar");
+            let symbol = sender
+                .next_symbol()
+                .unwrap()
+                .expect("sem símbolos restantes antes de completar");
             receiver.ingest_symbol(symbol).unwrap();
             sender.ingest_feedback(&receiver.feedback()).unwrap();
         }
-        assert!(receiver.is_complete(), "não completou dentro do limite de iterações — provável bug de laço infinito");
+        assert!(
+            receiver.is_complete(),
+            "não completou dentro do limite de iterações — provável bug de laço infinito"
+        );
         assert!(sender.is_complete());
 
         let mut destino = Vec::new();
@@ -1005,8 +1054,13 @@ pub(crate) mod tests {
             transfer_secret,
             Cursor::new(original.clone()),
         );
-        let mut receiver =
-            ReceiveTransfer::start(manifest, TransferKind::File, transfer_secret, staging_dir.path()).unwrap();
+        let mut receiver = ReceiveTransfer::start(
+            manifest,
+            TransferKind::File,
+            transfer_secret,
+            staging_dir.path(),
+        )
+        .unwrap();
         while !receiver.is_complete() {
             let symbol = sender.next_symbol().unwrap().unwrap();
             receiver.ingest_symbol(symbol).unwrap();
@@ -1033,7 +1087,8 @@ pub(crate) mod tests {
             Cursor::new(original),
         );
         let mut receiver =
-            ReceiveTransfer::start(manifest, TransferKind::File, b"segredo", staging_dir.path()).unwrap();
+            ReceiveTransfer::start(manifest, TransferKind::File, b"segredo", staging_dir.path())
+                .unwrap();
         while !receiver.is_complete() {
             let symbol = sender.next_symbol().unwrap().unwrap();
             receiver.ingest_symbol(symbol).unwrap();
@@ -1068,8 +1123,13 @@ pub(crate) mod tests {
             transfer_secret,
             Cursor::new(original.clone()),
         );
-        let mut receiver =
-            ReceiveTransfer::start(manifest.clone(), TransferKind::Audio, transfer_secret, staging_dir.path()).unwrap();
+        let mut receiver = ReceiveTransfer::start(
+            manifest.clone(),
+            TransferKind::Audio,
+            transfer_secret,
+            staging_dir.path(),
+        )
+        .unwrap();
 
         for _ in 0..1000 {
             if receiver.is_complete() {
@@ -1080,7 +1140,9 @@ pub(crate) mod tests {
                 .unwrap()
                 .expect("sem símbolos restantes antes de completar");
             assert_eq!(peek_wire_file_id(&wire).unwrap(), manifest.file_id);
-            receiver.ingest_sealed_symbol(strip_wire_prefix(wire)).unwrap();
+            receiver
+                .ingest_sealed_symbol(strip_wire_prefix(wire))
+                .unwrap();
             sender.ingest_feedback(&receiver.feedback()).unwrap();
         }
         assert!(receiver.is_complete());
@@ -1101,8 +1163,13 @@ pub(crate) mod tests {
             b"segredo-certo",
             Cursor::new(original),
         );
-        let mut receiver =
-            ReceiveTransfer::start(manifest, TransferKind::File, b"segredo-errado", staging_dir.path()).unwrap();
+        let mut receiver = ReceiveTransfer::start(
+            manifest,
+            TransferKind::File,
+            b"segredo-errado",
+            staging_dir.path(),
+        )
+        .unwrap();
 
         let wire = sender.next_sealed_symbol().unwrap().unwrap();
         assert!(matches!(
@@ -1142,10 +1209,12 @@ pub(crate) mod tests {
     #[test]
     fn decode_metadata_body_returns_zeroizing_secret() {
         let (manifest, _original) = manifesto_de_teste(65536, 16384, 4);
-        let body = encode_metadata_body(TransferKind::File, &[7u8; TRANSFER_SECRET_LEN], &manifest).unwrap();
+        let body = encode_metadata_body(TransferKind::File, &[7u8; TRANSFER_SECRET_LEN], &manifest)
+            .unwrap();
 
         // Fixa o tipo: o segredo decodificado não pode voltar a ser um array solto.
-        let (_, secret, _): (_, Zeroizing<[u8; TRANSFER_SECRET_LEN]>, _) = decode_metadata_body(&body).unwrap();
+        let (_, secret, _): (_, Zeroizing<[u8; TRANSFER_SECRET_LEN]>, _) =
+            decode_metadata_body(&body).unwrap();
 
         assert_eq!(*secret, [7u8; TRANSFER_SECRET_LEN]);
     }
@@ -1157,7 +1226,8 @@ pub(crate) mod tests {
 
         for kind in [TransferKind::File, TransferKind::Audio] {
             let body = encode_metadata_body(kind, &secret, &manifest).unwrap();
-            let (decoded_kind, decoded_secret, decoded_manifest) = decode_metadata_body(&body).unwrap();
+            let (decoded_kind, decoded_secret, decoded_manifest) =
+                decode_metadata_body(&body).unwrap();
 
             assert_eq!(decoded_kind, kind);
             assert_eq!(*decoded_secret, secret);
@@ -1176,9 +1246,14 @@ pub(crate) mod tests {
     #[test]
     fn metadata_body_rejects_unknown_kind() {
         let (manifest, _original) = manifesto_de_teste(2 * 65536, 16384, 4);
-        let mut body = encode_metadata_body(TransferKind::File, &[7u8; TRANSFER_SECRET_LEN], &manifest).unwrap();
+        let mut body =
+            encode_metadata_body(TransferKind::File, &[7u8; TRANSFER_SECRET_LEN], &manifest)
+                .unwrap();
         body[METADATA_KIND_AT] = 0xff;
-        assert!(matches!(decode_metadata_body(&body), Err(Error::Malformed(_))));
+        assert!(matches!(
+            decode_metadata_body(&body),
+            Err(Error::Malformed(_))
+        ));
     }
 
     #[test]
@@ -1213,15 +1288,23 @@ pub(crate) mod tests {
             transfer_secret,
             Cursor::new(original.clone()),
         );
-        let mut receiver =
-            ReceiveTransfer::start(manifest.clone(), TransferKind::File, transfer_secret, staging_dir.path()).unwrap();
+        let mut receiver = ReceiveTransfer::start(
+            manifest.clone(),
+            TransferKind::File,
+            transfer_secret,
+            staging_dir.path(),
+        )
+        .unwrap();
 
         let mut enviados = 0u32;
         for _ in 0..10_000 {
             if receiver.is_complete() {
                 break;
             }
-            let symbol = sender.next_symbol().unwrap().expect("sem símbolos restantes antes de completar");
+            let symbol = sender
+                .next_symbol()
+                .unwrap()
+                .expect("sem símbolos restantes antes de completar");
             enviados += 1;
 
             // Descarta 1 em cada 4 símbolos — só os que sobram chegam ao
@@ -1233,7 +1316,10 @@ pub(crate) mod tests {
             let feedback = receiver.feedback();
             sender.ingest_feedback(&feedback).unwrap();
         }
-        assert!(receiver.is_complete(), "não completou dentro do limite de iterações — provável bug de laço infinito");
+        assert!(
+            receiver.is_complete(),
+            "não completou dentro do limite de iterações — provável bug de laço infinito"
+        );
 
         let mut destino = Vec::new();
         receiver.finish(staging_dir.path(), &mut destino).unwrap();
@@ -1245,7 +1331,8 @@ pub(crate) mod tests {
         let (manifest, _original) = manifesto_de_teste(4096, 512, 8);
         let staging_dir = tempfile::tempdir().unwrap();
         let mut receiver =
-            ReceiveTransfer::start(manifest, TransferKind::File, b"segredo", staging_dir.path()).unwrap();
+            ReceiveTransfer::start(manifest, TransferKind::File, b"segredo", staging_dir.path())
+                .unwrap();
 
         let mut destino = Vec::new();
         assert!(matches!(
@@ -1259,7 +1346,8 @@ pub(crate) mod tests {
         let (manifest, _original) = manifesto_de_teste(2 * 4096, 512, 8);
         let staging_dir = tempfile::tempdir().unwrap();
         let mut receiver =
-            ReceiveTransfer::start(manifest, TransferKind::File, b"segredo", staging_dir.path()).unwrap();
+            ReceiveTransfer::start(manifest, TransferKind::File, b"segredo", staging_dir.path())
+                .unwrap();
 
         let progresso_antes = receiver.progress();
         let simbolo_do_bloco_seguinte = FileSymbol {
@@ -1313,7 +1401,8 @@ pub(crate) mod tests {
             blocks_completed: vec![true, false, true, true, false, false, true],
         };
         let encoded = original.encode();
-        let decoded = FileFeedback::decode(&encoded, original.blocks_completed.len() as u32).unwrap();
+        let decoded =
+            FileFeedback::decode(&encoded, original.blocks_completed.len() as u32).unwrap();
         assert_eq!(decoded, original);
     }
 
@@ -1397,14 +1486,27 @@ pub(crate) mod tests {
         let (manifest, original) = manifesto_de_teste(3 * 4096, 512, 8);
         let secret = b"segredo-de-transferencia-de-teste";
         let staging_dir = tempfile::tempdir().unwrap();
-        let mut sender = SendTransfer::new(manifest.clone(), TransferKind::File, secret, Cursor::new(original.clone()))
-            .with_mode(TransferMode::Offset);
-        let mut receiver =
-            ReceiveTransfer::start(manifest.clone(), TransferKind::File, secret, staging_dir.path()).unwrap();
+        let mut sender = SendTransfer::new(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            Cursor::new(original.clone()),
+        )
+        .with_mode(TransferMode::Offset);
+        let mut receiver = ReceiveTransfer::start(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            staging_dir.path(),
+        )
+        .unwrap();
 
         let mut sent = 0u32;
         while !receiver.is_complete() {
-            let symbol = sender.next_symbol().unwrap().expect("offset não deve esgotar antes do feedback");
+            let symbol = sender
+                .next_symbol()
+                .unwrap()
+                .expect("offset não deve esgotar antes do feedback");
             assert!(symbol.symbol_id < 8, "offset mode nunca emite reparo");
             sent += 1;
             receiver.ingest_symbol(symbol).unwrap();
@@ -1420,8 +1522,9 @@ pub(crate) mod tests {
     #[test]
     fn offset_mode_pauses_instead_of_emitting_repair() {
         let (manifest, original) = manifesto_de_teste(4096, 512, 8);
-        let mut sender = SendTransfer::new(manifest, TransferKind::File, b"s", Cursor::new(original))
-            .with_mode(TransferMode::Offset);
+        let mut sender =
+            SendTransfer::new(manifest, TransferKind::File, b"s", Cursor::new(original))
+                .with_mode(TransferMode::Offset);
         for _ in 0..8 {
             assert!(sender.next_symbol().unwrap().is_some());
         }
@@ -1436,8 +1539,15 @@ pub(crate) mod tests {
         staging_dir: &Path,
         blocks: u32,
     ) -> ReceiveTransfer {
-        let mut receiver = ReceiveTransfer::start(manifest.clone(), TransferKind::File, secret, staging_dir).unwrap();
-        let mut sender = SendTransfer::new(manifest.clone(), TransferKind::File, secret, Cursor::new(original.to_vec()));
+        let mut receiver =
+            ReceiveTransfer::start(manifest.clone(), TransferKind::File, secret, staging_dir)
+                .unwrap();
+        let mut sender = SendTransfer::new(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            Cursor::new(original.to_vec()),
+        );
         while receiver.progress().blocks_done < blocks {
             let symbol = sender.next_symbol().unwrap().unwrap();
             receiver.ingest_symbol(symbol).unwrap();
@@ -1455,14 +1565,18 @@ pub(crate) mod tests {
         mut receiver: ReceiveTransfer,
         staging_dir: &Path,
     ) -> (Vec<u8>, u32) {
-        let mut sender = SendTransfer::new(manifest.clone(), TransferKind::File, secret, sender_file);
+        let mut sender =
+            SendTransfer::new(manifest.clone(), TransferKind::File, secret, sender_file);
         sender.ingest_feedback(&receiver.feedback()).unwrap();
         let mut lowest_block = u32::MAX;
         for _ in 0..10_000 {
             if receiver.is_complete() {
                 break;
             }
-            let symbol = sender.next_symbol().unwrap().expect("emissor parou antes do fim");
+            let symbol = sender
+                .next_symbol()
+                .unwrap()
+                .expect("emissor parou antes do fim");
             lowest_block = lowest_block.min(symbol.block_index);
             receiver.ingest_symbol(symbol).unwrap();
             sender.ingest_feedback(&receiver.feedback()).unwrap();
@@ -1480,15 +1594,38 @@ pub(crate) mod tests {
         let staging_dir = tempfile::tempdir().unwrap();
         // Três blocos recebidos (300.000 B), mas só quatro páginas inteiras em
         // disco (262.144 B): o terceiro bloco ficou em parte só na RAM.
-        drop(receive_blocks(&manifest, &original, secret, staging_dir.path(), 3));
+        drop(receive_blocks(
+            &manifest,
+            &original,
+            secret,
+            staging_dir.path(),
+            3,
+        ));
 
-        let resumed = ReceiveTransfer::resume(manifest.clone(), TransferKind::File, secret, staging_dir.path()).unwrap();
+        let resumed = ReceiveTransfer::resume(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            staging_dir.path(),
+        )
+        .unwrap();
         assert_eq!(resumed.progress().blocks_done, 2);
-        assert_eq!(resumed.feedback().blocks_completed, vec![true, true, false, false]);
+        assert_eq!(
+            resumed.feedback().blocks_completed,
+            vec![true, true, false, false]
+        );
 
-        let (destino, lowest_block) =
-            finish_with_fresh_sender(&manifest, Cursor::new(original.clone()), secret, resumed, staging_dir.path());
-        assert_eq!(lowest_block, 2, "blocos já gravados não são pedidos de novo");
+        let (destino, lowest_block) = finish_with_fresh_sender(
+            &manifest,
+            Cursor::new(original.clone()),
+            secret,
+            resumed,
+            staging_dir.path(),
+        );
+        assert_eq!(
+            lowest_block, 2,
+            "blocos já gravados não são pedidos de novo"
+        );
         assert_eq!(destino, original);
     }
 
@@ -1500,7 +1637,10 @@ pub(crate) mod tests {
             symbols_received: 0,
             blocks_completed: bits,
         };
-        assert_eq!(feedback(vec![true, false, true]).first_incomplete_block(), 1);
+        assert_eq!(
+            feedback(vec![true, false, true]).first_incomplete_block(),
+            1
+        );
         assert_eq!(feedback(vec![false, true]).first_incomplete_block(), 0);
         assert_eq!(feedback(vec![true, true]).first_incomplete_block(), 2);
         assert_eq!(feedback(vec![]).first_incomplete_block(), 0);
@@ -1514,8 +1654,19 @@ pub(crate) mod tests {
         let (manifest, original) = manifesto_de_teste(250_000, 1000, 100);
         let secret = b"segredo-de-transferencia-de-teste";
         let staging_dir = tempfile::tempdir().unwrap();
-        let mut sender = SendTransfer::new(manifest.clone(), TransferKind::File, secret, Cursor::new(original.clone()));
-        let mut receiver = ReceiveTransfer::start(manifest.clone(), TransferKind::File, secret, staging_dir.path()).unwrap();
+        let mut sender = SendTransfer::new(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            Cursor::new(original.clone()),
+        );
+        let mut receiver = ReceiveTransfer::start(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            staging_dir.path(),
+        )
+        .unwrap();
         while receiver.progress().blocks_done < 2 {
             let symbol = sender.next_symbol().unwrap().unwrap();
             receiver.ingest_symbol(symbol).unwrap();
@@ -1524,10 +1675,21 @@ pub(crate) mod tests {
         assert_eq!(sender.current_block(), 2);
         drop(receiver);
 
-        let resumed = ReceiveTransfer::resume(manifest.clone(), TransferKind::File, secret, staging_dir.path()).unwrap();
+        let resumed = ReceiveTransfer::resume(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            staging_dir.path(),
+        )
+        .unwrap();
         assert!(resumed.feedback().first_incomplete_block() < sender.current_block());
-        let (destino, _) =
-            finish_with_fresh_sender(&manifest, Cursor::new(original.clone()), secret, resumed, staging_dir.path());
+        let (destino, _) = finish_with_fresh_sender(
+            &manifest,
+            Cursor::new(original.clone()),
+            secret,
+            resumed,
+            staging_dir.path(),
+        );
         assert_eq!(destino, original);
     }
 
@@ -1560,12 +1722,29 @@ pub(crate) mod tests {
         let (manifest, original) = manifesto_de_teste(2 * 65536, 1024, 64);
         let secret = b"segredo-de-transferencia-de-teste";
         let staging_dir = tempfile::tempdir().unwrap();
-        drop(receive_blocks(&manifest, &original, secret, staging_dir.path(), 2));
+        drop(receive_blocks(
+            &manifest,
+            &original,
+            secret,
+            staging_dir.path(),
+            2,
+        ));
 
-        let resumed = ReceiveTransfer::resume(manifest.clone(), TransferKind::File, secret, staging_dir.path()).unwrap();
+        let resumed = ReceiveTransfer::resume(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            staging_dir.path(),
+        )
+        .unwrap();
         assert_eq!(resumed.progress().blocks_done, 1);
-        let (destino, _) =
-            finish_with_fresh_sender(&manifest, Cursor::new(original.clone()), secret, resumed, staging_dir.path());
+        let (destino, _) = finish_with_fresh_sender(
+            &manifest,
+            Cursor::new(original.clone()),
+            secret,
+            resumed,
+            staging_dir.path(),
+        );
         assert_eq!(destino, original);
     }
 
@@ -1574,13 +1753,20 @@ pub(crate) mod tests {
         let (manifest, original) = manifesto_de_teste(350_000, 1000, 100);
         let secret = b"segredo-de-transferencia-de-teste";
         let staging_dir = tempfile::tempdir().unwrap();
-        drop(receive_blocks(&manifest, &original, secret, staging_dir.path(), 3));
+        drop(receive_blocks(
+            &manifest,
+            &original,
+            secret,
+            staging_dir.path(),
+            3,
+        ));
         let path = staging::staging_path(staging_dir.path(), &manifest.file_id);
         let mut bytes = std::fs::read(&path).unwrap();
         bytes[100] ^= 1;
         std::fs::write(&path, bytes).unwrap();
 
-        let err = ReceiveTransfer::resume(manifest, TransferKind::File, secret, staging_dir.path()).unwrap_err();
+        let err = ReceiveTransfer::resume(manifest, TransferKind::File, secret, staging_dir.path())
+            .unwrap_err();
         assert!(matches!(err, Error::AeadFailure));
     }
 
@@ -1588,8 +1774,20 @@ pub(crate) mod tests {
     fn receiver_resume_with_wrong_secret_fails() {
         let (manifest, original) = manifesto_de_teste(350_000, 1000, 100);
         let staging_dir = tempfile::tempdir().unwrap();
-        drop(receive_blocks(&manifest, &original, b"segredo-certo", staging_dir.path(), 3));
-        let err = ReceiveTransfer::resume(manifest, TransferKind::File, b"segredo-errado", staging_dir.path()).unwrap_err();
+        drop(receive_blocks(
+            &manifest,
+            &original,
+            b"segredo-certo",
+            staging_dir.path(),
+            3,
+        ));
+        let err = ReceiveTransfer::resume(
+            manifest,
+            TransferKind::File,
+            b"segredo-errado",
+            staging_dir.path(),
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::AeadFailure));
     }
 
@@ -1600,24 +1798,42 @@ pub(crate) mod tests {
         let (manifest, original) = manifesto_de_teste(3 * 4096, 512, 8);
         let secret = b"segredo-de-transferencia-de-teste";
         let staging_dir = tempfile::tempdir().unwrap();
-        let mut receiver =
-            ReceiveTransfer::start(manifest.clone(), TransferKind::File, secret, staging_dir.path()).unwrap();
-        let mut first = SendTransfer::new(manifest.clone(), TransferKind::File, secret, Cursor::new(original.clone()))
-            .with_mode(TransferMode::Offset);
+        let mut receiver = ReceiveTransfer::start(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            staging_dir.path(),
+        )
+        .unwrap();
+        let mut first = SendTransfer::new(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            Cursor::new(original.clone()),
+        )
+        .with_mode(TransferMode::Offset);
         while receiver.progress().blocks_done < 2 {
             let symbol = first.next_symbol().unwrap().unwrap();
             receiver.ingest_symbol(symbol).unwrap();
             first.ingest_feedback(&receiver.feedback()).unwrap();
         }
 
-        let mut resumed = SendTransfer::new(manifest.clone(), TransferKind::File, secret, Cursor::new(original.clone()))
-            .with_mode(TransferMode::Offset);
+        let mut resumed = SendTransfer::new(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            Cursor::new(original.clone()),
+        )
+        .with_mode(TransferMode::Offset);
         resumed.ingest_feedback(&receiver.feedback()).unwrap();
 
         let mut sent = 0;
         while !receiver.is_complete() {
             let symbol = resumed.next_symbol().unwrap().unwrap();
-            assert_eq!(symbol.block_index, 2, "blocos já recebidos não são reenviados");
+            assert_eq!(
+                symbol.block_index, 2,
+                "blocos já recebidos não são reenviados"
+            );
             sent += 1;
             receiver.ingest_symbol(symbol).unwrap();
         }
@@ -1625,14 +1841,18 @@ pub(crate) mod tests {
 
         let mut destino = Vec::new();
         receiver.finish(staging_dir.path(), &mut destino).unwrap();
-        assert_eq!(destino, original, "o conteúdo pós-retomada precisa bater byte a byte");
+        assert_eq!(
+            destino, original,
+            "o conteúdo pós-retomada precisa bater byte a byte"
+        );
     }
 
     #[test]
     fn restart_current_block_resends_from_symbol_zero() {
         let (manifest, original) = manifesto_de_teste(4096, 512, 8);
-        let mut sender = SendTransfer::new(manifest, TransferKind::File, b"s", Cursor::new(original))
-            .with_mode(TransferMode::Offset);
+        let mut sender =
+            SendTransfer::new(manifest, TransferKind::File, b"s", Cursor::new(original))
+                .with_mode(TransferMode::Offset);
         for _ in 0..5 {
             sender.next_symbol().unwrap();
         }
@@ -1651,8 +1871,9 @@ pub(crate) mod tests {
     fn lan_symbol_of_65535_bytes_passes_tcp_framing() {
         let (manifest, original) = manifesto_de_teste(2 * 65535, 65535, 2);
         assert_eq!(manifest.symbol_size, crate::file::manifest::LAN_SYMBOL_SIZE);
-        let mut sender = SendTransfer::new(manifest, TransferKind::File, b"s", Cursor::new(original))
-            .with_mode(TransferMode::Offset);
+        let mut sender =
+            SendTransfer::new(manifest, TransferKind::File, b"s", Cursor::new(original))
+                .with_mode(TransferMode::Offset);
         let sealed = sender.next_sealed_symbol().unwrap().unwrap();
         let mut framed = crate::wire::framing::frame(&sealed).unwrap();
         let extracted = crate::wire::framing::extract_frame(&mut framed).unwrap();
