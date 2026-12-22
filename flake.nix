@@ -129,8 +129,9 @@
           };
         in
         {
-          rust-check = mk "viska-rust-check" "clippy (-D warnings) e testes do núcleo Rust" ''
+          rust-check = mk "viska-rust-check" "formatação, clippy (-D warnings) e testes do núcleo Rust" ''
             cd "$(git rev-parse --show-toplevel)/rust"
+            cargo fmt --check
             cargo clippy --locked --workspace --all-targets -- -D warnings
             cargo test --locked --workspace
           '';

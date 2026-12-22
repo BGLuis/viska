@@ -61,6 +61,7 @@ Antes de abrir um Pull Request, execute os seguintes comandos localmente e garan
 ```bash
 # Validação do núcleo Rust (executar a partir de rust/)
 cd rust
+cargo fmt --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --all-features

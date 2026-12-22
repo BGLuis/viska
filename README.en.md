@@ -72,6 +72,7 @@ Unknown.
 4. Build and verify the Rust core:
   ```sh
   cd rust
+  cargo fmt --check
   cargo test
   cargo clippy --workspace --all-targets -- -D warnings
   cd ..

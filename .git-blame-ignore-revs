@@ -1,0 +1,5 @@
+# Commits só de formatação, que o git blame deve pular. O GitHub lê este arquivo sozinho; localmente:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style(rust): apply rustfmt to the workspace (#126)
+7e34e747f772a94d9d8e7fadf4dfb6716417316e
