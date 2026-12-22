@@ -23,3 +23,5 @@ mod session_events;
 #[cfg(test)]
 mod test_support;
 mod transfer_events;
+
+fn  unformatted( ){}
