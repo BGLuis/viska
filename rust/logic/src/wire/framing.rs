@@ -35,11 +35,8 @@ pub const LENGTH_PREFIX_LEN: usize = 4;
 /// transferência na LAN seria rejeitado pelo receptor como "quadro absurdo".
 pub const MAX_FRAME_LEN: usize = {
     let envelope = COUNTER_LEN + Transport::LocalSocket.max_bucket() + TAG_LEN;
-    let file_packet = FILE_ID_LEN
-        + SYMBOL_DATA_AT
-        + LAN_SYMBOL_SIZE as usize
-        + XNONCE_LEN
-        + TAG_LEN;
+    let file_packet =
+        FILE_ID_LEN + SYMBOL_DATA_AT + LAN_SYMBOL_SIZE as usize + XNONCE_LEN + TAG_LEN;
     if file_packet > envelope {
         file_packet
     } else {

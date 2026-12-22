@@ -13,8 +13,8 @@ use viska_proto::crypto::identity::DEVICE_ID_LEN;
 use viska_proto::discovery::{
     beacon_id, beacon_ids_for_window, preamble_id, preamble_ids_for_window,
 };
-use viska_proto::signaling::topic::direction;
 use viska_proto::signaling::signaling_key;
+use viska_proto::signaling::topic::direction;
 use viska_proto::util::time::current_epoch;
 
 fn to_device_id(bytes: Vec<u8>) -> Result<[u8; DEVICE_ID_LEN], FfiError> {
@@ -33,7 +33,10 @@ impl Core {
     /// para procurar (épocas anterior/atual/seguinte, direção do par), o identificador de
     /// preâmbulo TCP para discar agora e os três preâmbulos aceitáveis para receber —
     /// `docs/protocol.md` §9.1 e §9.3. Direcional (a2b/b2a), evitando ligar os pares (S-10).
-    pub fn discovery_beacons(&self, peer_device_id: Vec<u8>) -> Result<DiscoveryBeaconsDto, FfiError> {
+    pub fn discovery_beacons(
+        &self,
+        peer_device_id: Vec<u8>,
+    ) -> Result<DiscoveryBeaconsDto, FfiError> {
         let device_id = to_device_id(peer_device_id)?;
         let (peer, _, _, _) = self
             .store
@@ -70,7 +73,12 @@ impl Core {
             let k_sig = signaling_key(&id, &peer)?;
             let dir = direction(&id.public(), &peer);
             if beacon_ids_for_window(&k_sig, dir.flip()).contains(&beacon) {
-                return Ok(Some(ContactDto::from_identity(&peer, paired_at, nickname, is_verified)));
+                return Ok(Some(ContactDto::from_identity(
+                    &peer,
+                    paired_at,
+                    nickname,
+                    is_verified,
+                )));
             }
         }
         Ok(None)
@@ -86,7 +94,14 @@ mod tests {
         Core::open(dir.path().to_str().unwrap().to_owned()).unwrap()
     }
 
-    fn paired() -> (tempfile::TempDir, Core, Vec<u8>, tempfile::TempDir, Core, Vec<u8>) {
+    fn paired() -> (
+        tempfile::TempDir,
+        Core,
+        Vec<u8>,
+        tempfile::TempDir,
+        Core,
+        Vec<u8>,
+    ) {
         let dir_a = tempfile::tempdir().unwrap();
         let dir_b = tempfile::tempdir().unwrap();
         let core_a = open_core(&dir_a);
@@ -122,8 +137,12 @@ mod tests {
         assert_ne!(beacons_a.advertise_beacon, beacons_b.advertise_beacon);
 
         // Preâmbulos TCP: discar e receber casam na direção oposta e diferem entre os dois lados.
-        assert!(beacons_b.listen_preambles.contains(&beacons_a.dial_preamble));
-        assert!(beacons_a.listen_preambles.contains(&beacons_b.dial_preamble));
+        assert!(beacons_b
+            .listen_preambles
+            .contains(&beacons_a.dial_preamble));
+        assert!(beacons_a
+            .listen_preambles
+            .contains(&beacons_b.dial_preamble));
         assert_ne!(beacons_a.dial_preamble, beacons_b.dial_preamble);
     }
 
@@ -146,14 +165,8 @@ mod tests {
         assert_ne!(beacons_b.dial_preamble, beacons_c.dial_preamble);
 
         // Difere entre duas épocas
-        assert_ne!(
-            beacons_b.listen_preambles[0],
-            beacons_b.listen_preambles[1]
-        );
-        assert_ne!(
-            beacons_b.listen_preambles[1],
-            beacons_b.listen_preambles[2]
-        );
+        assert_ne!(beacons_b.listen_preambles[0], beacons_b.listen_preambles[1]);
+        assert_ne!(beacons_b.listen_preambles[1], beacons_b.listen_preambles[2]);
     }
 
     #[test]
@@ -170,7 +183,10 @@ mod tests {
     fn match_discovered_beacon_finds_right_contact() {
         let (_dir_a, core_a, device_id_a, _dir_b, core_b, device_id_b) = paired();
 
-        let beacon_de_a = core_a.discovery_beacons(device_id_b.clone()).unwrap().advertise_beacon;
+        let beacon_de_a = core_a
+            .discovery_beacons(device_id_b.clone())
+            .unwrap()
+            .advertise_beacon;
 
         let encontrado = core_b.match_discovered_beacon(beacon_de_a).unwrap();
 

@@ -28,15 +28,15 @@
 //! (não muda nada até `commit_receive`), então repetir a chamada é seguro por
 //! desenho do próprio módulo `ratchet`, não uma suposição nova daqui.
 
-pub mod reopen;
 mod renewal;
+pub mod reopen;
 
 pub use renewal::{Received, CANDIDATE_TIMEOUT_SECS, SIGNAL_INTERVAL_SECS};
 
 use crate::crypto::aead;
 use crate::crypto::handshake::{respond, Initiator};
-use crate::crypto::kdf::Key;
 use crate::crypto::identity::{LocalIdentity, PublicIdentity};
+use crate::crypto::kdf::Key;
 use crate::crypto::ratchet::{RatchetHeader, RatchetState};
 use crate::crypto::suite::Suite;
 use crate::signaling::topic;
@@ -665,7 +665,10 @@ mod tests {
 
         let (mut alice_session, init) = Session::open(&alice, bob.public(), 1).unwrap();
         let (mut bob_session, none) = Session::open(&bob, alice.public(), 1).unwrap();
-        assert!(none.is_none(), "bob é sempre respondedor — pair() garante essa ordem");
+        assert!(
+            none.is_none(),
+            "bob é sempre respondedor — pair() garante essa ordem"
+        );
 
         let init = init.expect("alice é sempre iniciadora — pair() garante essa ordem");
         let resp = bob_session
@@ -675,7 +678,10 @@ mod tests {
         let none_again = alice_session
             .process_handshake_message(&alice, &resp)
             .unwrap();
-        assert!(none_again.is_none(), "iniciador não devolve nada ao concluir");
+        assert!(
+            none_again.is_none(),
+            "iniciador não devolve nada ao concluir"
+        );
 
         assert!(alice_session.is_established());
         assert!(bob_session.is_established());
@@ -694,8 +700,14 @@ mod tests {
         // consumidor (o transporte WebRTC decidindo quem oferta; o
         // controlador de chat publicando a mensagem de fato) perguntar em
         // momentos diferentes sem coordenar entre si.
-        assert_eq!(alice_session.pending_outgoing_handshake(), Some(init.as_slice()));
-        assert_eq!(alice_session.pending_outgoing_handshake(), Some(init.as_slice()));
+        assert_eq!(
+            alice_session.pending_outgoing_handshake(),
+            Some(init.as_slice())
+        );
+        assert_eq!(
+            alice_session.pending_outgoing_handshake(),
+            Some(init.as_slice())
+        );
 
         let (mut bob_session, none) = Session::open(&bob, alice.public(), 1).unwrap();
         assert!(none.is_none());
@@ -752,7 +764,11 @@ mod tests {
         let (_alice, mut alice_session, _bob, mut bob_session) = established_pair();
 
         let from_alice = alice_session
-            .encrypt_outgoing(PacketType::MsgText, b"oi de alice".to_vec(), Transport::DataChannel)
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"oi de alice".to_vec(),
+                Transport::DataChannel,
+            )
             .unwrap();
         let received = bob_session
             .decrypt_incoming(&from_alice, Transport::DataChannel)
@@ -775,12 +791,13 @@ mod tests {
         let lixo = vec![0u8; 1122];
         assert!(bob_session.process_handshake_message(&bob, &lixo).is_err());
         assert!(!bob_session.is_established());
-        assert!(!bob_session.is_failed(), "erro em AwaitingPeerInit não deveria levar a Failed");
+        assert!(
+            !bob_session.is_failed(),
+            "erro em AwaitingPeerInit não deveria levar a Failed"
+        );
 
         // A INIT de verdade, chegando depois, ainda funciona normalmente.
-        let resp = bob_session
-            .process_handshake_message(&bob, &init)
-            .unwrap();
+        let resp = bob_session.process_handshake_message(&bob, &init).unwrap();
         assert!(resp.is_some());
         assert!(bob_session.is_established());
     }
@@ -824,7 +841,11 @@ mod tests {
         let (_alice, mut alice_session, _bob, mut bob_session) = established_pair();
 
         let mut tampered = alice_session
-            .encrypt_outgoing(PacketType::MsgText, b"primeira".to_vec(), Transport::DataChannel)
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"primeira".to_vec(),
+                Transport::DataChannel,
+            )
             .unwrap();
         let last = tampered.len() - 1;
         tampered[last] ^= 0xff;
@@ -837,7 +858,11 @@ mod tests {
         );
 
         let seguinte = alice_session
-            .encrypt_outgoing(PacketType::MsgText, b"segunda".to_vec(), Transport::DataChannel)
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"segunda".to_vec(),
+                Transport::DataChannel,
+            )
             .unwrap();
         let inner = bob_session
             .decrypt_incoming(&seguinte, Transport::DataChannel)
@@ -866,7 +891,11 @@ mod tests {
 
         // Depois do limiar, a sessão se recusa a continuar tentando.
         let legitima = alice_session
-            .encrypt_outgoing(PacketType::MsgText, b"tarde demais".to_vec(), Transport::DataChannel)
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"tarde demais".to_vec(),
+                Transport::DataChannel,
+            )
             .unwrap();
         assert!(bob_session
             .decrypt_incoming(&legitima, Transport::DataChannel)
@@ -883,19 +912,29 @@ mod tests {
         // mensagem aqui carrega KEM_ek/KEM_ct, o que manteria o teste simples
         // de qualquer forma.
         for i in 0..=COUNTER_REHANDSHAKE_THRESHOLD {
-            assert!(!alice_session.needs_rehandshake(), "não deveria sinalizar antes do limiar (i={i})");
+            assert!(
+                !alice_session.needs_rehandshake(),
+                "não deveria sinalizar antes do limiar (i={i})"
+            );
             let envelope = alice_session
                 .encrypt_outgoing(PacketType::MsgText, b"x".to_vec(), Transport::DataChannel)
                 .unwrap();
             let inner = bob_session
                 .decrypt_incoming(&envelope, Transport::DataChannel)
                 .unwrap();
-            assert!(inner.is_some(), "a mensagem que cruza o limiar ainda deveria sair e decifrar normalmente");
+            assert!(
+                inner.is_some(),
+                "a mensagem que cruza o limiar ainda deveria sair e decifrar normalmente"
+            );
         }
 
         assert!(alice_session.needs_rehandshake());
         assert!(matches!(
-            alice_session.encrypt_outgoing(PacketType::MsgText, b"y".to_vec(), Transport::DataChannel),
+            alice_session.encrypt_outgoing(
+                PacketType::MsgText,
+                b"y".to_vec(),
+                Transport::DataChannel
+            ),
             Err(Error::NeedsRehandshake)
         ));
     }
@@ -980,7 +1019,11 @@ mod tests {
 
         // Estabelece a cadeia inicial
         let env0 = alice_session
-            .encrypt_outgoing(PacketType::MsgText, b"inicio".to_vec(), Transport::DataChannel)
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"inicio".to_vec(),
+                Transport::DataChannel,
+            )
             .unwrap();
         bob_session
             .decrypt_incoming(&env0, Transport::DataChannel)
@@ -1146,41 +1189,88 @@ mod tests {
 
         // Bancos locais persistentes para Alice e Bob
         let dir_a = tempfile::tempdir().unwrap();
-        let store_a = Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
-        store_a.insert_contact(&bob.public(), 1, Some("Bob")).unwrap();
+        let store_a =
+            Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
+        store_a
+            .insert_contact(&bob.public(), 1, Some("Bob"))
+            .unwrap();
         let msg_a1 = store_a
-            .insert_pending_message(&bob.public().device_id, PacketType::MsgText, "antiga de alice", 10)
+            .insert_pending_message(
+                &bob.public().device_id,
+                PacketType::MsgText,
+                "antiga de alice",
+                10,
+            )
             .unwrap();
 
         let dir_b = tempfile::tempdir().unwrap();
-        let store_b = Store::open(&dir_b.path().join("b.db"), &kdf::Key::from_bytes([2u8; 32])).unwrap();
-        store_b.insert_contact(&alice.public(), 1, Some("Alice")).unwrap();
+        let store_b =
+            Store::open(&dir_b.path().join("b.db"), &kdf::Key::from_bytes([2u8; 32])).unwrap();
+        store_b
+            .insert_contact(&alice.public(), 1, Some("Alice"))
+            .unwrap();
         let msg_b1 = store_b
-            .insert_incoming_message(&alice.public().device_id, PacketType::MsgText, "antiga de alice para b", 10)
+            .insert_incoming_message(
+                &alice.public().device_id,
+                PacketType::MsgText,
+                "antiga de alice para b",
+                10,
+            )
             .unwrap();
 
         // 1. Primeira conexão: Alice suporta {1, 2}, Bob só {1}
         set_test_suite_v2_enabled(false); // Bob só conhece {1}
         let (mut alice_s1, init1) = Session::open(&alice, bob.public(), 1).unwrap();
         let (mut bob_s1, _) = Session::open(&bob, alice.public(), 1).unwrap();
-        let resp1 = bob_s1.process_handshake_message(&bob, &init1.unwrap()).unwrap().unwrap();
+        let resp1 = bob_s1
+            .process_handshake_message(&bob, &init1.unwrap())
+            .unwrap()
+            .unwrap();
         alice_s1.process_handshake_message(&alice, &resp1).unwrap();
 
         // Alice envia anúncio com {1, 2} manualmente construído para simular Alice atualizada
         let control_payload_a = vec![2, 1, 2]; // 2 suítes: 1 e 2
-        let env_a = alice_s1.encrypt_outgoing(PacketType::ControlSuites, control_payload_a, Transport::DataChannel).unwrap();
-        bob_s1.decrypt_incoming(&env_a, Transport::DataChannel).unwrap().unwrap();
+        let env_a = alice_s1
+            .encrypt_outgoing(
+                PacketType::ControlSuites,
+                control_payload_a,
+                Transport::DataChannel,
+            )
+            .unwrap();
+        bob_s1
+            .decrypt_incoming(&env_a, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         // Bob só suporta {1}, então não acorda upgrade para 2
         assert_eq!(bob_s1.agreed_upgrade_suite(), None);
 
         // Bob envia anúncio com {1}
         let control_payload_b = vec![1, 1];
-        let env_b = bob_s1.encrypt_outgoing(PacketType::ControlSuites, control_payload_b, Transport::DataChannel).unwrap();
-        alice_s1.decrypt_incoming(&env_b, Transport::DataChannel).unwrap().unwrap();
+        let env_b = bob_s1
+            .encrypt_outgoing(
+                PacketType::ControlSuites,
+                control_payload_b,
+                Transport::DataChannel,
+            )
+            .unwrap();
+        alice_s1
+            .decrypt_incoming(&env_b, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         // Alice tem interseção {1}, que não é > min_suite 1
         assert_eq!(alice_s1.agreed_upgrade_suite(), None);
-        assert_eq!(store_a.get_contact_suite_id(&bob.public().device_id).unwrap(), 1);
-        assert_eq!(store_b.get_contact_suite_id(&alice.public().device_id).unwrap(), 1);
+        assert_eq!(
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store_b
+                .get_contact_suite_id(&alice.public().device_id)
+                .unwrap(),
+            1
+        );
 
         // 2. Bob atualiza o app para {1, 2} com o mesmo banco
         set_test_suite_v2_enabled(true);
@@ -1188,59 +1278,112 @@ mod tests {
         // Conexão seguinte: ambos ainda com suíte gravada 1
         let (mut alice_s2, init2) = Session::open(&alice, bob.public(), 1).unwrap();
         let (mut bob_s2, _) = Session::open(&bob, alice.public(), 1).unwrap();
-        let resp2 = bob_s2.process_handshake_message(&bob, &init2.unwrap()).unwrap().unwrap();
+        let resp2 = bob_s2
+            .process_handshake_message(&bob, &init2.unwrap())
+            .unwrap()
+            .unwrap();
         alice_s2.process_handshake_message(&alice, &resp2).unwrap();
 
         // Ambos trocam anúncios agora que os dois têm {1, 2}
-        let env_a2 = alice_s2.build_control_suites(Transport::DataChannel).unwrap();
-        bob_s2.decrypt_incoming(&env_a2, Transport::DataChannel).unwrap().unwrap();
+        let env_a2 = alice_s2
+            .build_control_suites(Transport::DataChannel)
+            .unwrap();
+        bob_s2
+            .decrypt_incoming(&env_a2, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         assert_eq!(bob_s2.agreed_upgrade_suite(), Some(2));
 
         let env_b2 = bob_s2.build_control_suites(Transport::DataChannel).unwrap();
-        alice_s2.decrypt_incoming(&env_b2, Transport::DataChannel).unwrap().unwrap();
+        alice_s2
+            .decrypt_incoming(&env_b2, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         assert_eq!(alice_s2.agreed_upgrade_suite(), Some(2));
 
         // Ninguém grava 2 no banco ainda
-        assert_eq!(store_a.get_contact_suite_id(&bob.public().device_id).unwrap(), 1);
-        assert_eq!(store_b.get_contact_suite_id(&alice.public().device_id).unwrap(), 1);
+        assert_eq!(
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store_b
+                .get_contact_suite_id(&alice.public().device_id)
+                .unwrap(),
+            1
+        );
 
         // 3. Na conexão seguinte, o handshake é na suíte 2
         let (mut alice_s3, init3) = Session::open_with_upgrade(
             &alice,
             bob.public(),
-            store_a.get_contact_suite_id(&bob.public().device_id).unwrap(),
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
             alice_s2.agreed_upgrade_suite(),
-        ).unwrap();
+        )
+        .unwrap();
         let init3 = init3.unwrap();
         assert_eq!(init3[0], 2, "handshake deve iniciar na suíte 2");
 
         let (mut bob_s3, _) = Session::open_with_upgrade(
             &bob,
             alice.public(),
-            store_b.get_contact_suite_id(&alice.public().device_id).unwrap(),
+            store_b
+                .get_contact_suite_id(&alice.public().device_id)
+                .unwrap(),
             bob_s2.agreed_upgrade_suite(),
-        ).unwrap();
+        )
+        .unwrap();
 
-        let resp3 = bob_s3.process_handshake_message(&bob, &init3).unwrap().unwrap();
+        let resp3 = bob_s3
+            .process_handshake_message(&bob, &init3)
+            .unwrap()
+            .unwrap();
         assert_eq!(resp3[0], 2, "resposta deve ser na suíte 2");
 
         alice_s3.process_handshake_message(&alice, &resp3).unwrap();
         assert!(alice_s3.is_established());
         assert!(alice_s3.should_upgrade_contact(1));
-        store_a.set_contact_suite_id(&bob.public().device_id, alice_s3.current_suite()).unwrap();
+        store_a
+            .set_contact_suite_id(&bob.public().device_id, alice_s3.current_suite())
+            .unwrap();
 
         // Bob recebe a primeira mensagem autenticada da sessão na suíte 2
-        let env_a3 = alice_s3.build_control_suites(Transport::DataChannel).unwrap();
-        bob_s3.decrypt_incoming(&env_a3, Transport::DataChannel).unwrap().unwrap();
+        let env_a3 = alice_s3
+            .build_control_suites(Transport::DataChannel)
+            .unwrap();
+        bob_s3
+            .decrypt_incoming(&env_a3, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         assert!(bob_s3.should_upgrade_contact(1));
-        store_b.set_contact_suite_id(&alice.public().device_id, bob_s3.current_suite()).unwrap();
+        store_b
+            .set_contact_suite_id(&alice.public().device_id, bob_s3.current_suite())
+            .unwrap();
 
         // Ambos agora gravaram 2
-        assert_eq!(store_a.get_contact_suite_id(&bob.public().device_id).unwrap(), 2);
-        assert_eq!(store_b.get_contact_suite_id(&alice.public().device_id).unwrap(), 2);
+        assert_eq!(
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            store_b
+                .get_contact_suite_id(&alice.public().device_id)
+                .unwrap(),
+            2
+        );
 
         // Histórico de mensagens intacto nos dois bancos
-        assert!(store_a.list_pending_messages(&bob.public().device_id).unwrap().iter().any(|m| m.id == msg_a1));
+        assert!(store_a
+            .list_pending_messages(&bob.public().device_id)
+            .unwrap()
+            .iter()
+            .any(|m| m.id == msg_a1));
         let msgs_b = store_b.list_messages(&alice.public().device_id).unwrap();
         assert!(msgs_b.iter().any(|m| m.id == msg_b1));
 
@@ -1257,46 +1400,75 @@ mod tests {
         let (alice, bob) = pair();
 
         let dir_a = tempfile::tempdir().unwrap();
-        let store_a = Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
+        let store_a =
+            Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
         store_a.insert_contact(&bob.public(), 1, None).unwrap();
 
         let dir_b = tempfile::tempdir().unwrap();
-        let store_b = Store::open(&dir_b.path().join("b.db"), &kdf::Key::from_bytes([2u8; 32])).unwrap();
+        let store_b =
+            Store::open(&dir_b.path().join("b.db"), &kdf::Key::from_bytes([2u8; 32])).unwrap();
         store_b.insert_contact(&alice.public(), 1, None).unwrap();
 
         let (mut alice_s1, init1) = Session::open(&alice, bob.public(), 1).unwrap();
         let (mut bob_s1, _) = Session::open(&bob, alice.public(), 1).unwrap();
-        let resp1 = bob_s1.process_handshake_message(&bob, &init1.unwrap()).unwrap().unwrap();
+        let resp1 = bob_s1
+            .process_handshake_message(&bob, &init1.unwrap())
+            .unwrap()
+            .unwrap();
         alice_s1.process_handshake_message(&alice, &resp1).unwrap();
 
         // Alice envia anúncio para Bob, mas o anúncio de Bob para Alice é descartado na rede
-        let env_a = alice_s1.build_control_suites(Transport::DataChannel).unwrap();
-        bob_s1.decrypt_incoming(&env_a, Transport::DataChannel).unwrap().unwrap();
+        let env_a = alice_s1
+            .build_control_suites(Transport::DataChannel)
+            .unwrap();
+        bob_s1
+            .decrypt_incoming(&env_a, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         // Alice nunca recebeu anúncio de Bob:
         assert_eq!(alice_s1.agreed_upgrade_suite(), None);
 
         // Nenhum dos dois grava 2 no banco
-        assert_eq!(store_a.get_contact_suite_id(&bob.public().device_id).unwrap(), 1);
-        assert_eq!(store_b.get_contact_suite_id(&alice.public().device_id).unwrap(), 1);
+        assert_eq!(
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store_b
+                .get_contact_suite_id(&alice.public().device_id)
+                .unwrap(),
+            1
+        );
 
         // Próxima sessão: Alice (iniciadora) abre com upgrade_suite = None (porque não recebeu anúncio)
         let (mut alice_s2, init2) = Session::open_with_upgrade(
             &alice,
             bob.public(),
-            store_a.get_contact_suite_id(&bob.public().device_id).unwrap(),
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
             alice_s1.agreed_upgrade_suite(),
-        ).unwrap();
+        )
+        .unwrap();
         let init2 = init2.unwrap();
         assert_eq!(init2[0], 1, "iniciadora deve abrir na suíte 1");
 
         let (mut bob_s2, _) = Session::open_with_upgrade(
             &bob,
             alice.public(),
-            store_b.get_contact_suite_id(&alice.public().device_id).unwrap(),
+            store_b
+                .get_contact_suite_id(&alice.public().device_id)
+                .unwrap(),
             bob_s1.agreed_upgrade_suite(),
-        ).unwrap();
+        )
+        .unwrap();
 
-        let resp2 = bob_s2.process_handshake_message(&bob, &init2).unwrap().unwrap();
+        let resp2 = bob_s2
+            .process_handshake_message(&bob, &init2)
+            .unwrap()
+            .unwrap();
         assert_eq!(resp2[0], 1, "respondedor deve aceitar e responder na 1");
         alice_s2.process_handshake_message(&alice, &resp2).unwrap();
         assert!(alice_s2.is_established());
@@ -1316,26 +1488,34 @@ mod tests {
         let (alice, bob) = pair();
 
         let dir_a = tempfile::tempdir().unwrap();
-        let store_a = Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
+        let store_a =
+            Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
         store_a.insert_contact(&bob.public(), 1, None).unwrap();
 
         let dir_b = tempfile::tempdir().unwrap();
-        let store_b = Store::open(&dir_b.path().join("b.db"), &kdf::Key::from_bytes([2u8; 32])).unwrap();
+        let store_b =
+            Store::open(&dir_b.path().join("b.db"), &kdf::Key::from_bytes([2u8; 32])).unwrap();
         store_b.insert_contact(&alice.public(), 1, None).unwrap();
 
         // Ambos tentam upgrade para 2
-        let (mut alice_s2, init2) = Session::open_with_upgrade(&alice, bob.public(), 1, Some(2)).unwrap();
+        let (mut alice_s2, init2) =
+            Session::open_with_upgrade(&alice, bob.public(), 1, Some(2)).unwrap();
         let init2 = init2.unwrap();
         assert_eq!(init2[0], 2);
 
         let (mut bob_s2, _) = Session::open_with_upgrade(&bob, alice.public(), 1, Some(2)).unwrap();
-        let resp2 = bob_s2.process_handshake_message(&bob, &init2).unwrap().unwrap();
+        let resp2 = bob_s2
+            .process_handshake_message(&bob, &init2)
+            .unwrap()
+            .unwrap();
         assert_eq!(resp2[0], 2);
 
         // A resposta é corrompida / truncada na rede (falha no meio do handshake)
         let mut tampered_resp = resp2.clone();
         tampered_resp.truncate(100);
-        assert!(alice_s2.process_handshake_message(&alice, &tampered_resp).is_err());
+        assert!(alice_s2
+            .process_handshake_message(&alice, &tampered_resp)
+            .is_err());
         assert!(!alice_s2.is_established());
 
         // Alice falhou: não eleva banco
@@ -1343,8 +1523,18 @@ mod tests {
         // Bob não recebeu mensagem confirmada de Alice: não eleva banco
         assert!(!bob_s2.should_upgrade_contact(1));
 
-        assert_eq!(store_a.get_contact_suite_id(&bob.public().device_id).unwrap(), 1);
-        assert_eq!(store_b.get_contact_suite_id(&alice.public().device_id).unwrap(), 1);
+        assert_eq!(
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store_b
+                .get_contact_suite_id(&alice.public().device_id)
+                .unwrap(),
+            1
+        );
 
         // A sessão seguinte abre na 1
         let (mut alice_s3, init3) = Session::open(&alice, bob.public(), 1).unwrap();
@@ -1352,7 +1542,10 @@ mod tests {
         assert_eq!(init3[0], 1);
 
         let (mut bob_s3, _) = Session::open(&bob, alice.public(), 1).unwrap();
-        let resp3 = bob_s3.process_handshake_message(&bob, &init3).unwrap().unwrap();
+        let resp3 = bob_s3
+            .process_handshake_message(&bob, &init3)
+            .unwrap()
+            .unwrap();
         assert_eq!(resp3[0], 1);
         alice_s3.process_handshake_message(&alice, &resp3).unwrap();
         assert!(alice_s3.is_established());
@@ -1371,24 +1564,41 @@ mod tests {
         let (alice, bob) = pair();
 
         let dir_a = tempfile::tempdir().unwrap();
-        let store_a = Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
-        store_a.insert_contact(&bob.public(), 1, Some("Bob")).unwrap();
-        store_a.set_contact_suite_id(&bob.public().device_id, 2).unwrap();
+        let store_a =
+            Store::open(&dir_a.path().join("a.db"), &kdf::Key::from_bytes([1u8; 32])).unwrap();
+        store_a
+            .insert_contact(&bob.public(), 1, Some("Bob"))
+            .unwrap();
+        store_a
+            .set_contact_suite_id(&bob.public().device_id, 2)
+            .unwrap();
         let msg_id = store_a
             .insert_pending_message(&bob.public().device_id, PacketType::MsgText, "msg salva", 1)
             .unwrap();
 
         // Tentar abrir sessão com contato em suíte 2 devolve UnsupportedVersion(2)
-        let recorded_suite = store_a.get_contact_suite_id(&bob.public().device_id).unwrap();
+        let recorded_suite = store_a
+            .get_contact_suite_id(&bob.public().device_id)
+            .unwrap();
         assert_eq!(recorded_suite, 2);
         let res = Session::open(&alice, bob.public(), recorded_suite);
         assert!(matches!(res, Err(Error::UnsupportedVersion(2))));
 
         // Contato e mensagens continuam intactos no banco
-        let contact = store_a.find_contact(&bob.public().device_id).unwrap().unwrap();
+        let contact = store_a
+            .find_contact(&bob.public().device_id)
+            .unwrap()
+            .unwrap();
         assert_eq!(contact.2.as_deref(), Some("Bob"));
-        assert_eq!(store_a.get_contact_suite_id(&bob.public().device_id).unwrap(), 2);
-        let pending = store_a.list_pending_messages(&bob.public().device_id).unwrap();
+        assert_eq!(
+            store_a
+                .get_contact_suite_id(&bob.public().device_id)
+                .unwrap(),
+            2
+        );
+        let pending = store_a
+            .list_pending_messages(&bob.public().device_id)
+            .unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].id, msg_id);
     }
@@ -1402,23 +1612,40 @@ mod tests {
         // Alice e Bob conversando na suíte 2 (contato gravado em 2)
         let (mut alice_session, init) = Session::open(&alice, bob.public(), 2).unwrap();
         let (mut bob_session, _) = Session::open(&bob, alice.public(), 2).unwrap();
-        let resp = bob_session.process_handshake_message(&bob, &init.unwrap()).unwrap().unwrap();
-        alice_session.process_handshake_message(&alice, &resp).unwrap();
+        let resp = bob_session
+            .process_handshake_message(&bob, &init.unwrap())
+            .unwrap()
+            .unwrap();
+        alice_session
+            .process_handshake_message(&alice, &resp)
+            .unwrap();
 
         // Alice (iniciadora) envia a primeira mensagem para estabelecer a cadeia de envio de Bob
         let env_a = alice_session
-            .encrypt_outgoing(PacketType::MsgText, b"inicio".to_vec(), Transport::DataChannel)
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"inicio".to_vec(),
+                Transport::DataChannel,
+            )
             .unwrap();
-        bob_session.decrypt_incoming(&env_a, Transport::DataChannel).unwrap().unwrap();
+        bob_session
+            .decrypt_incoming(&env_a, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
 
         // Bob envia anúncio contendo apenas suíte {1}
-        let env_b = bob_session.encrypt_outgoing(
-            PacketType::ControlSuites,
-            vec![1, 1],
-            Transport::DataChannel,
-        ).unwrap();
+        let env_b = bob_session
+            .encrypt_outgoing(
+                PacketType::ControlSuites,
+                vec![1, 1],
+                Transport::DataChannel,
+            )
+            .unwrap();
 
-        alice_session.decrypt_incoming(&env_b, Transport::DataChannel).unwrap().unwrap();
+        alice_session
+            .decrypt_incoming(&env_b, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
 
         // Alice não rebaixa nada: agreed_upgrade_suite continua None e suíte atual continua 2
         assert_eq!(alice_session.agreed_upgrade_suite(), None);
@@ -1438,36 +1665,54 @@ mod tests {
 
         // Bob suporta {1, 2}
         let (mut bob_session, _) = Session::open(&bob, alice.public(), 1).unwrap();
-        let resp = bob_session.process_handshake_message(&bob, &init.unwrap()).unwrap().unwrap();
-        alice_session.process_handshake_message(&alice, &resp).unwrap();
+        let resp = bob_session
+            .process_handshake_message(&bob, &init.unwrap())
+            .unwrap()
+            .unwrap();
+        alice_session
+            .process_handshake_message(&alice, &resp)
+            .unwrap();
 
         // Alice (iniciadora) envia a primeira mensagem para estabelecer a cadeia de envio de Bob
         let env_a = alice_session
-            .encrypt_outgoing(PacketType::MsgText, b"inicio".to_vec(), Transport::DataChannel)
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"inicio".to_vec(),
+                Transport::DataChannel,
+            )
             .unwrap();
-        bob_session.decrypt_incoming(&env_a, Transport::DataChannel).unwrap().unwrap();
+        bob_session
+            .decrypt_incoming(&env_a, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
 
         // Bob envia CONTROL_SUITES com {1, 2}
         let payload = vec![2, 1, 2];
-        let env = bob_session.encrypt_outgoing(
-            PacketType::ControlSuites,
-            payload,
-            Transport::DataChannel,
-        ).unwrap();
+        let env = bob_session
+            .encrypt_outgoing(PacketType::ControlSuites, payload, Transport::DataChannel)
+            .unwrap();
 
         // Alice decifra sem erro e descarta/não atualiza
-        let inner = alice_session.decrypt_incoming(&env, Transport::DataChannel).unwrap().unwrap();
+        let inner = alice_session
+            .decrypt_incoming(&env, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         assert_eq!(inner.packet_type, PacketType::ControlSuites);
         assert_eq!(alice_session.agreed_upgrade_suite(), None);
         assert_eq!(alice_session.current_suite(), 1);
 
         // Sessão continua normalmente na suíte 1
-        let text_env = alice_session.encrypt_outgoing(
-            PacketType::MsgText,
-            b"sessao continua".to_vec(),
-            Transport::DataChannel,
-        ).unwrap();
-        let received = bob_session.decrypt_incoming(&text_env, Transport::DataChannel).unwrap().unwrap();
+        let text_env = alice_session
+            .encrypt_outgoing(
+                PacketType::MsgText,
+                b"sessao continua".to_vec(),
+                Transport::DataChannel,
+            )
+            .unwrap();
+        let received = bob_session
+            .decrypt_incoming(&text_env, Transport::DataChannel)
+            .unwrap()
+            .unwrap();
         assert_eq!(received.body.as_slice(), b"sessao continua");
     }
 

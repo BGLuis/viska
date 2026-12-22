@@ -27,7 +27,10 @@ pub fn load_or_create(conn: &rusqlite::Connection) -> Result<LocalIdentity> {
     if let Some((device_id, signing_seed, dh_secret)) = existing {
         return Ok(LocalIdentity::from_parts(
             device_id.try_into().map_err(|_| Error::Store)?,
-            signing_seed.as_slice().try_into().map_err(|_| Error::Store)?,
+            signing_seed
+                .as_slice()
+                .try_into()
+                .map_err(|_| Error::Store)?,
             dh_secret.as_slice().try_into().map_err(|_| Error::Store)?,
         ));
     }
@@ -87,4 +90,3 @@ pub fn replace_identity(conn: &rusqlite::Connection, identity: &LocalIdentity) -
 
     Ok(())
 }
-

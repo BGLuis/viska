@@ -15,9 +15,9 @@
 
 #![warn(missing_debug_implementations, rust_2018_idioms)]
 
-mod frb_generated; // Gerado por `flutter_rust_bridge_codegen generate`.
-pub mod ffi;
 mod expiry;
+pub mod ffi;
+mod frb_generated; // Gerado por `flutter_rust_bridge_codegen generate`.
 mod message_events;
 mod session_events;
 #[cfg(test)]

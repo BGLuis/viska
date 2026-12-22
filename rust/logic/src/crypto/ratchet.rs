@@ -176,7 +176,13 @@ fn ratchet_dh_step(
     let shared_send = dh_self_new.agree(dh_remote_new)?;
     let (root_after_send, send_chain) = kdf_rk(&root_mid, &shared_send);
 
-    Ok((root_after_send, recv_chain, dh_self_new, send_chain, recv_fold_bytes))
+    Ok((
+        root_after_send,
+        recv_chain,
+        dh_self_new,
+        send_chain,
+        recv_fold_bytes,
+    ))
 }
 
 /// Avança `chain_key` de `from` até `to` (exclusive), guardando cada chave de
@@ -600,12 +606,13 @@ impl RatchetState {
                 }
             }
 
-            let (new_root, recv_chain0, dh_self_new, send_chain, recv_fold_bytes) = ratchet_dh_step(
-                &self.root,
-                &self.dh_self,
-                &header.dh_pub,
-                kem_ct_shared.as_ref(),
-            )?;
+            let (new_root, recv_chain0, dh_self_new, send_chain, recv_fold_bytes) =
+                ratchet_dh_step(
+                    &self.root,
+                    &self.dh_self,
+                    &header.dh_pub,
+                    kem_ct_shared.as_ref(),
+                )?;
 
             (
                 new_root,
@@ -652,7 +659,10 @@ impl RatchetState {
             new_dh_self,
             dh_remote: header.dh_pub,
             ns,
-            nr: header.counter.checked_add(1).ok_or(Error::CounterOverflow)?,
+            nr: header
+                .counter
+                .checked_add(1)
+                .ok_or(Error::CounterOverflow)?,
             pn,
             skipped_additions,
             clear_own_kem_secret,
@@ -1116,15 +1126,24 @@ mod tests {
         skipped.insert(id(5), dummy_key.clone(), 100 + ttl);
         assert_eq!(skipped.len(), 4);
         assert_eq!(skipped.by_age.len(), 4);
-        assert!(skipped.take(&id(1)).is_none(), "entrada 1 deveria ter expirado");
-        assert!(skipped.take(&id(2)).is_some(), "entrada 2 deve continuar viva");
+        assert!(
+            skipped.take(&id(1)).is_none(),
+            "entrada 1 deveria ter expirado"
+        );
+        assert!(
+            skipped.take(&id(2)).is_some(),
+            "entrada 2 deve continuar viva"
+        );
 
         // No tempo t = 300 + ttl, a entrada 3 expira:
         // Nota: entrada 2 já foi consumida via take acima, então a cabeça é 3.
         skipped.insert(id(6), dummy_key, 300 + ttl);
         assert_eq!(skipped.len(), 3); // 4, 5 e 6
         assert_eq!(skipped.by_age.len(), 3);
-        assert!(skipped.take(&id(3)).is_none(), "entrada 3 deveria ter expirado");
+        assert!(
+            skipped.take(&id(3)).is_none(),
+            "entrada 3 deveria ter expirado"
+        );
         assert!(skipped.take(&id(4)).is_some());
         assert!(skipped.take(&id(5)).is_some());
         assert!(skipped.take(&id(6)).is_some());
@@ -1191,8 +1210,13 @@ mod tests {
 
         let recv_key0 = bob.receiving_key(&header0).unwrap();
         assert_eq!(key0.as_bytes(), recv_key0.as_bytes());
-        let bob_recv_fold0 = bob.pending_recv_fold_root_for_test().expect("Bob executou passo DH");
-        assert_eq!(bob_recv_fold0, alice_root0, "a dobra de recepção de Bob deve bater bit a bit com a RK de Alice");
+        let bob_recv_fold0 = bob
+            .pending_recv_fold_root_for_test()
+            .expect("Bob executou passo DH");
+        assert_eq!(
+            bob_recv_fold0, alice_root0,
+            "a dobra de recepção de Bob deve bater bit a bit com a RK de Alice"
+        );
         bob.commit_receive();
 
         // Bob envia resposta 0 (com novo DHs gerado no passo acima).
@@ -1202,8 +1226,13 @@ mod tests {
         // Alice recebe resposta 0 de Bob: o passo DH de Alice deve reproduzir a RK que Bob comitou!
         let alice_recv_key0 = alice.receiving_key(&bob_reply0).unwrap();
         assert_eq!(bob_key0.as_bytes(), alice_recv_key0.as_bytes());
-        let alice_recv_fold0 = alice.pending_recv_fold_root_for_test().expect("Alice executou passo DH");
-        assert_eq!(alice_recv_fold0, bob_root0, "a dobra de recepção de Alice deve bater bit a bit com a RK de Bob");
+        let alice_recv_fold0 = alice
+            .pending_recv_fold_root_for_test()
+            .expect("Alice executou passo DH");
+        assert_eq!(
+            alice_recv_fold0, bob_root0,
+            "a dobra de recepção de Alice deve bater bit a bit com a RK de Bob"
+        );
         alice.commit_receive();
 
         // E mais uma rodada para confirmar a convergência contínua:
@@ -1212,8 +1241,13 @@ mod tests {
 
         let recv_key1 = bob.receiving_key(&header1).unwrap();
         assert_eq!(key1.as_bytes(), recv_key1.as_bytes());
-        let bob_recv_fold1 = bob.pending_recv_fold_root_for_test().expect("Bob executou passo DH");
-        assert_eq!(bob_recv_fold1, alice_root1, "na segunda rodada a sincronia de RK permanece exata");
+        let bob_recv_fold1 = bob
+            .pending_recv_fold_root_for_test()
+            .expect("Bob executou passo DH");
+        assert_eq!(
+            bob_recv_fold1, alice_root1,
+            "na segunda rodada a sincronia de RK permanece exata"
+        );
         bob.commit_receive();
     }
 

@@ -50,7 +50,10 @@ enum Rebuild {
 /// Defeito que nenhuma retomada futura conserta: o conteúdo em disco não é
 /// mais o desta transferência.
 fn is_lost_for_good(err: &viska_proto::Error) -> bool {
-    matches!(err, viska_proto::Error::AeadFailure | viska_proto::Error::MerkleMismatch)
+    matches!(
+        err,
+        viska_proto::Error::AeadFailure | viska_proto::Error::MerkleMismatch
+    )
 }
 
 /// Por que uma transferência persistida foi encerrada sem completar.
@@ -108,7 +111,11 @@ impl Core {
     /// `start_send` pode estar gravando uma cópia cuja linha ainda não existe;
     /// no resto do tempo, quem encerra uma transferência apaga os arquivos dela.
     pub(super) fn sweep_transfer_files(&self) -> Result<(), FfiError> {
-        let active: HashSet<_> = self.store.list_active_file_transfer_ids()?.into_iter().collect();
+        let active: HashSet<_> = self
+            .store
+            .list_active_file_transfer_ids()?
+            .into_iter()
+            .collect();
         staging::sweep_orphaned(&self.staging_dir, &active)?;
         staging::sweep_orphaned(&self.outgoing_dir, &active)?;
         Ok(())
@@ -127,11 +134,15 @@ impl Core {
         // A mensagem vem antes, como em `handle_incoming_file_reject`: se a
         // escrita falhar, a linha continua e a próxima chamada repete tudo.
         match (direction, ending) {
-            (Direction::Sending, Ending::OfferExpired) => self.store.mark_message_expired_by_file_id(file_id, contact)?,
-            (Direction::Sending, Ending::RetentionCeiling | Ending::Unresumable) => {
-                self.store.mark_message_failed_by_file_id(file_id, contact)?
-            }
-            (Direction::Receiving, _) => self.store.mark_received_message_failed_by_file_id(file_id, contact)?,
+            (Direction::Sending, Ending::OfferExpired) => self
+                .store
+                .mark_message_expired_by_file_id(file_id, contact)?,
+            (Direction::Sending, Ending::RetentionCeiling | Ending::Unresumable) => self
+                .store
+                .mark_message_failed_by_file_id(file_id, contact)?,
+            (Direction::Receiving, _) => self
+                .store
+                .mark_received_message_failed_by_file_id(file_id, contact)?,
         };
         // No teto de retenção o par desiste sozinho pelo mesmo prazo; em qualquer
         // outro fim ele continuaria até lá, então fica a lápide (§7.8).
@@ -145,11 +156,19 @@ impl Core {
 
     /// Geração atual da sessão com o contato, 0 sem sessão.
     fn session_generation(&self, contact: &[u8; DEVICE_ID_LEN]) -> Result<u32, FfiError> {
-        Ok(self.lock_sessions()?.get(contact).map_or(0, |session| session.generation()))
+        Ok(self
+            .lock_sessions()?
+            .get(contact)
+            .map_or(0, |session| session.generation()))
     }
 
     fn drop_stored(&self, stored: &StoredTransfer, ending: Ending) -> Result<(), FfiError> {
-        self.drop_transfer(&stored.file_id, &stored.contact_device_id, stored.direction, ending)
+        self.drop_transfer(
+            &stored.file_id,
+            &stored.contact_device_id,
+            stored.direction,
+            ending,
+        )
     }
 
     /// Reconstrói e devolve as transferências com o contato que podem continuar
@@ -166,12 +185,19 @@ impl Core {
     /// transferência nesta chamada. Um envio sem resposta volta com
     /// `needs_offer`, porque o `FILE_METADATA` original pode ter se perdido com
     /// a sessão anterior.
-    pub fn resume_transfers(&self, peer_device_id: Vec<u8>) -> Result<Vec<ResumedTransferDto>, FfiError> {
+    pub fn resume_transfers(
+        &self,
+        peer_device_id: Vec<u8>,
+    ) -> Result<Vec<ResumedTransferDto>, FfiError> {
         self.ensure_not_locked()?;
         let device_id = to_device_id(peer_device_id)?;
         // Declarado antes do lock de sessões, de propósito: é solto depois dele.
         let _publish = self.publish_on_exit(device_id);
-        if !self.lock_sessions()?.get(&device_id).is_some_and(can_seal_now) {
+        if !self
+            .lock_sessions()?
+            .get(&device_id)
+            .is_some_and(can_seal_now)
+        {
             return Ok(Vec::new());
         }
         // Melhor esforço: retomar algo vencido só para descartá-lo depois seria
@@ -180,7 +206,10 @@ impl Core {
 
         let mut resumed = Vec::new();
         for direction in [Direction::Sending, Direction::Receiving] {
-            for stored in self.store.list_file_transfers_for_contact(&device_id, direction)? {
+            for stored in self
+                .store
+                .list_file_transfers_for_contact(&device_id, direction)?
+            {
                 // Cada transferência é independente: uma linha que falhe agora
                 // não pode segurar as outras do contato até o próximo evento.
                 if let Ok(Some(dto)) = self.resume_one(&device_id, &stored) {
@@ -204,8 +233,9 @@ impl Core {
             Direction::Sending => {
                 // `start_send` grava a mensagem antes da linha; uma linha sem
                 // mensagem mandaria um arquivo que a pessoa não vê na conversa.
-                let Some(message_id) =
-                    self.store.outgoing_message_id_by_file_id(&stored.file_id, device_id)?
+                let Some(message_id) = self
+                    .store
+                    .outgoing_message_id_by_file_id(&stored.file_id, device_id)?
                 else {
                     self.drop_stored(stored, Ending::Unresumable)?;
                     return Ok(None);
@@ -214,10 +244,13 @@ impl Core {
                     Rebuild::Ready => {}
                     // O receptor ainda tem a linha e mandaria `FILE_FEEDBACK` até o
                     // teto de retenção; o `FILE_CANCEL` de §7.8 o encerra.
-                    Rebuild::Ended => return Ok(self.abandoned(device_id, &stored.file_id, EndNotice::Cancel)),
+                    Rebuild::Ended => {
+                        return Ok(self.abandoned(device_id, &stored.file_id, EndNotice::Cancel))
+                    }
                     Rebuild::Later => return Ok(None),
                 }
-                self.store.reopen_failed_message_by_file_id(&stored.file_id, device_id)?;
+                self.store
+                    .reopen_failed_message_by_file_id(&stored.file_id, device_id)?;
                 Ok(Some(ResumedTransferDto {
                     file_id: stored.file_id.to_vec(),
                     direction: ResumedDirectionDto::Send,
@@ -296,11 +329,19 @@ impl Core {
 
     /// Garante um `SendTransfer` em memória para `stored`, lido da cópia em
     /// `outgoing/` depois de conferida a raiz.
-    fn ensure_send_handle(&self, stored: &StoredTransfer, manifest: &Manifest) -> Result<Rebuild, FfiError> {
+    fn ensure_send_handle(
+        &self,
+        stored: &StoredTransfer,
+        manifest: &Manifest,
+    ) -> Result<Rebuild, FfiError> {
         let generation = self.session_generation(&stored.contact_device_id)?;
         self.rebuild(stored, &self.outgoing_dir, || {
             // Conferir a raiz relê a cópia inteira, fora de qualquer trava.
-            let reader = outgoing::open_outgoing_copy(&self.outgoing_dir, manifest, &stored.transfer_secret)?;
+            let reader = outgoing::open_outgoing_copy(
+                &self.outgoing_dir,
+                manifest,
+                &stored.transfer_secret,
+            )?;
             Ok(TransferHandle::Send(OutgoingHandle::new(
                 manifest.clone(),
                 stored.kind,
@@ -314,9 +355,18 @@ impl Core {
 
     /// Garante um `ReceiveTransfer` em memória para `stored`, retomado do
     /// `.staging`.
-    fn ensure_receive_handle(&self, stored: &StoredTransfer, manifest: Manifest) -> Result<Rebuild, FfiError> {
+    fn ensure_receive_handle(
+        &self,
+        stored: &StoredTransfer,
+        manifest: Manifest,
+    ) -> Result<Rebuild, FfiError> {
         self.rebuild(stored, &self.staging_dir, || {
-            let receive = ReceiveTransfer::resume(manifest, stored.kind, &stored.transfer_secret, &self.staging_dir)?;
+            let receive = ReceiveTransfer::resume(
+                manifest,
+                stored.kind,
+                &stored.transfer_secret,
+                &self.staging_dir,
+            )?;
             Ok(TransferHandle::Receive(receive))
         })
     }
@@ -355,11 +405,13 @@ impl Core {
             }
             Err(_) => return Ok(Rebuild::Later),
         };
-        Ok(if self.install_handle(stored.file_id, handle, Some(claim))? {
-            Rebuild::Ready
-        } else {
-            Rebuild::Later
-        })
+        Ok(
+            if self.install_handle(stored.file_id, handle, Some(claim))? {
+                Rebuild::Ready
+            } else {
+                Rebuild::Later
+            },
+        )
     }
 
     /// Sela de novo o `FILE_METADATA` de um envio, com o mesmo `file_id`,
@@ -426,9 +478,16 @@ impl Core {
         // Fora da trava: pular os blocos que o receptor ainda tem decifra a
         // cópia até eles. A cópia já teve a raiz conferida ao entrar em memória,
         // e cada página continua autenticada pelo AEAD.
-        let reader = outgoing::read_outgoing_copy(&self.outgoing_dir, manifest, &stored.transfer_secret)?;
-        let mut rewound =
-            OutgoingHandle::new(manifest.clone(), stored.kind, &stored.transfer_secret, reader, generation, true);
+        let reader =
+            outgoing::read_outgoing_copy(&self.outgoing_dir, manifest, &stored.transfer_secret)?;
+        let mut rewound = OutgoingHandle::new(
+            manifest.clone(),
+            stored.kind,
+            &stored.transfer_secret,
+            reader,
+            generation,
+            true,
+        );
         rewound.transfer.ingest_feedback(feedback)?;
 
         let mut transfers = self.lock_transfers()?;
@@ -438,7 +497,9 @@ impl Core {
         // Só troca se o handle continuar adiante e ainda não tiver recuado nesta
         // sessão: outro feedback pode ter feito isso enquanto este era montado.
         if let Some(TransferHandle::Send(send)) = transfers.get_mut(&stored.file_id) {
-            if send.generation != generation && send.transfer.current_block() > rewound.transfer.current_block() {
+            if send.generation != generation
+                && send.transfer.current_block() > rewound.transfer.current_block()
+            {
                 *send = rewound;
             }
         }
@@ -457,7 +518,11 @@ mod tests {
     use crate::ffi::FfiError;
 
     fn created_at(core: &Core, file_id: &[u8]) -> i64 {
-        core.store.find_file_transfer(&fid(file_id)).unwrap().unwrap().created_at_unix_secs
+        core.store
+            .find_file_transfer(&fid(file_id))
+            .unwrap()
+            .unwrap()
+            .created_at_unix_secs
     }
 
     fn outgoing_copy_exists(core: &Core, file_id: &[u8]) -> bool {
@@ -473,13 +538,28 @@ mod tests {
         pair.core_a
             .enforce_transfer_deadlines_at(sent_at + OFFER_RESPONSE_TIMEOUT_SECS - 1)
             .unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
 
         pair.core_a
             .enforce_transfer_deadlines_at(sent_at + OFFER_RESPONSE_TIMEOUT_SECS)
             .unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
-        assert_eq!(pair.core_a.next_outgoing_wire_chunk(started.file_id.clone()).unwrap(), None);
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            pair.core_a
+                .next_outgoing_wire_chunk(started.file_id.clone())
+                .unwrap(),
+            None
+        );
         assert!(!outgoing_copy_exists(&pair.core_a, &started.file_id));
         let timeline = pair.core_a.list_messages(pair.device_id_b.clone()).unwrap();
         assert_eq!(timeline[0].delivery_state, DeliveryStateDto::Expired);
@@ -512,11 +592,23 @@ mod tests {
             .decrypt_incoming(pair.device_id_b.clone(), feedback)
             .unwrap();
 
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().unwrap().answered);
+        assert!(
+            pair.core_a
+                .store
+                .find_file_transfer(&fid(&started.file_id))
+                .unwrap()
+                .unwrap()
+                .answered
+        );
         pair.core_a
             .enforce_transfer_deadlines_at(sent_at + TRANSFER_RETENTION_SECS - 1)
             .unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -531,18 +623,39 @@ mod tests {
         }
         .encode();
 
-        pair.core_a.handle_incoming_file_feedback([0xEE; DEVICE_ID_LEN], &body).unwrap();
+        pair.core_a
+            .handle_incoming_file_feedback([0xEE; DEVICE_ID_LEN], &body)
+            .unwrap();
 
-        assert!(!pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().unwrap().answered);
+        assert!(
+            !pair
+                .core_a
+                .store
+                .find_file_transfer(&fid(&started.file_id))
+                .unwrap()
+                .unwrap()
+                .answered
+        );
     }
 
     #[test]
     fn rejected_or_cancelled_offer_leaves_nothing_behind() {
         let dir_src = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_pending_offer(&dir_src);
-        let sealed = pair.core_b.reject_file_offer(started.file_id.clone()).unwrap().unwrap();
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), sealed).unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
+        let sealed = pair
+            .core_b
+            .reject_file_offer(started.file_id.clone())
+            .unwrap()
+            .unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), sealed)
+            .unwrap();
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_none());
         assert!(!outgoing_copy_exists(&pair.core_a, &started.file_id));
 
         let src_path = write_temp_file(&dir_src, "cancelado.bin", &vec![1u8; 4_000]);
@@ -552,7 +665,12 @@ mod tests {
             .unwrap();
         assert!(outgoing_copy_exists(&pair.core_a, &second.file_id));
         pair.core_a.cancel_transfer(second.file_id.clone()).unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&second.file_id)).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&second.file_id))
+            .unwrap()
+            .is_none());
         assert!(!outgoing_copy_exists(&pair.core_a, &second.file_id));
     }
 
@@ -565,11 +683,21 @@ mod tests {
         pair.core_a.lock().unwrap();
         pair.core_a.unlock().unwrap();
 
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
         pair.core_a
             .enforce_transfer_deadlines_at(sent_at + OFFER_RESPONSE_TIMEOUT_SECS)
             .unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_none());
         let timeline = pair.core_a.list_messages(pair.device_id_b.clone()).unwrap();
         assert_eq!(timeline[0].delivery_state, DeliveryStateDto::Expired);
     }
@@ -599,11 +727,13 @@ mod tests {
         pair.core_a
             .enforce_transfer_deadlines_at(sent_at + OFFER_RESPONSE_TIMEOUT_SECS + 10)
             .unwrap();
-        assert!(ids
-            .iter()
-            .all(|id| pair.core_a.store.find_file_transfer(&fid(id)).unwrap().is_none()));
+        assert!(ids.iter().all(|id| pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(id))
+            .unwrap()
+            .is_none()));
     }
-
 
     // --- Retomada depois de bloqueio ou reinício (§7.5, issue #82) ---
 
@@ -623,7 +753,10 @@ mod tests {
     /// a candidata e dá cadeia de envio aos dois.
     fn reconnect(pair: &EstablishedPair, restarted_is_a: bool) {
         let (restarted, restarted_peer) = side(pair, restarted_is_a);
-        let mut bytes = restarted.connect_signal(restarted_peer).unwrap().expect("sem sessão, o lado anuncia");
+        let mut bytes = restarted
+            .connect_signal(restarted_peer)
+            .unwrap()
+            .expect("sem sessão, o lado anuncia");
         let mut to_a = !restarted_is_a;
         for _ in 0..16 {
             let (core, peer) = side(pair, to_a);
@@ -664,15 +797,28 @@ mod tests {
     /// e devolve um `FILE_FEEDBACK` do receptor (B), até B ter `blocks` blocos.
     fn drive(pair: &EstablishedPair, file_id: &[u8], blocks: u32) {
         for _ in 0..10_000 {
-            let progress = pair.core_b.transfer_progress(file_id.to_vec()).unwrap().unwrap();
+            let progress = pair
+                .core_b
+                .transfer_progress(file_id.to_vec())
+                .unwrap()
+                .unwrap();
             if progress.blocks_done >= blocks {
                 return;
             }
-            while let Some(chunk) = pair.core_a.next_outgoing_wire_chunk(file_id.to_vec()).unwrap() {
+            while let Some(chunk) = pair
+                .core_a
+                .next_outgoing_wire_chunk(file_id.to_vec())
+                .unwrap()
+            {
                 pair.core_b.ingest_incoming_wire_bytes(chunk).unwrap();
             }
-            let feedback = pair.core_b.file_feedback(pair.device_id_a.clone(), file_id.to_vec()).unwrap();
-            pair.core_a.receive_incoming(pair.device_id_b.clone(), feedback).unwrap();
+            let feedback = pair
+                .core_b
+                .file_feedback(pair.device_id_a.clone(), file_id.to_vec())
+                .unwrap();
+            pair.core_a
+                .receive_incoming(pair.device_id_b.clone(), feedback)
+                .unwrap();
         }
         panic!("a transferência não avançou");
     }
@@ -680,27 +826,46 @@ mod tests {
     /// Termina o recebimento em B, entrega o `FILE_COMPLETE` a A e devolve o
     /// que B gravou.
     fn finish(pair: &EstablishedPair, file_id: &[u8], dir_dst: &tempfile::TempDir) -> Vec<u8> {
-        let total = pair.core_b.transfer_progress(file_id.to_vec()).unwrap().unwrap().total_blocks;
+        let total = pair
+            .core_b
+            .transfer_progress(file_id.to_vec())
+            .unwrap()
+            .unwrap()
+            .total_blocks;
         drive(pair, file_id, total);
         let dst = dir_dst.path().join("recebido.bin");
         let complete = pair
             .core_b
-            .finish_receive_file(pair.device_id_a.clone(), file_id.to_vec(), dst.to_str().unwrap().to_owned())
+            .finish_receive_file(
+                pair.device_id_a.clone(),
+                file_id.to_vec(),
+                dst.to_str().unwrap().to_owned(),
+            )
             .unwrap();
-        pair.core_a.receive_incoming(pair.device_id_b.clone(), complete.unwrap()).unwrap();
+        pair.core_a
+            .receive_incoming(pair.device_id_b.clone(), complete.unwrap())
+            .unwrap();
         std::fs::read(dst).unwrap()
     }
 
     /// Dois blocos no DataChannel (D6): um de 16 MiB, que vai inteiro a disco
     /// no receptor, e um curto no fim.
     fn two_block_file() -> Vec<u8> {
-        (0..(16 * 1024 * 1024 + 4096)).map(|i: u32| (i % 251) as u8).collect()
+        (0..(16 * 1024 * 1024 + 4096))
+            .map(|i: u32| (i % 251) as u8)
+            .collect()
     }
 
-    fn start_two_block_send(pair: &EstablishedPair, dir_src: &tempfile::TempDir) -> (SendFileStartedDto, Vec<u8>) {
+    fn start_two_block_send(
+        pair: &EstablishedPair,
+        dir_src: &tempfile::TempDir,
+    ) -> (SendFileStartedDto, Vec<u8>) {
         let original = two_block_file();
         let path = write_temp_file(dir_src, "grande.bin", &original);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
         pair.core_b
             .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone())
             .unwrap();
@@ -708,9 +873,18 @@ mod tests {
     }
 
     fn assert_sender_clean(pair: &EstablishedPair, file_id: &[u8]) {
-        assert!(pair.core_a.store.find_file_transfer(&fid(file_id)).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(file_id))
+            .unwrap()
+            .is_none());
         assert!(!outgoing_copy_exists(&pair.core_a, file_id));
-        assert!(pair.core_a.transfer_progress(file_id.to_vec()).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .transfer_progress(file_id.to_vec())
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -722,11 +896,21 @@ mod tests {
 
         pair.core_a.lock().unwrap();
         pair.core_a.unlock().unwrap();
-        assert!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().is_none());
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Pending);
+        assert!(pair
+            .core_a
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Pending
+        );
         reconnect(&pair, true);
 
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert_eq!(
             resumed,
             vec![ResumedTransferDto {
@@ -738,7 +922,10 @@ mod tests {
             }],
             "a oferta já respondida não é reenviada"
         );
-        let receiving = pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap();
+        let receiving = pair
+            .core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap();
         assert_eq!(receiving[0].direction, ResumedDirectionDto::Receive);
 
         assert_eq!(finish(&pair, &started.file_id, &dir_dst), original);
@@ -756,12 +943,24 @@ mod tests {
         pair.core_b.unlock().unwrap();
         reconnect(&pair, false);
 
-        let resumed = pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap();
+        let resumed = pair
+            .core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap();
         assert_eq!(resumed.len(), 1);
         assert_eq!(resumed[0].direction, ResumedDirectionDto::Receive);
-        let progress = pair.core_b.transfer_progress(started.file_id.clone()).unwrap().unwrap();
-        assert_eq!(progress.blocks_done, 1, "o bloco gravado no staging não volta a ser pedido");
-        pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let progress = pair
+            .core_b
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            progress.blocks_done, 1,
+            "o bloco gravado no staging não volta a ser pedido"
+        );
+        pair.core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
 
         assert_eq!(finish(&pair, &started.file_id, &dir_dst), original);
         assert_sender_clean(&pair, &started.file_id);
@@ -777,10 +976,18 @@ mod tests {
         pair.core_b = open_core(&pair._dir_b);
         reconnect(&pair, false);
 
-        pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap();
-        let progress = pair.core_b.transfer_progress(started.file_id.clone()).unwrap().unwrap();
+        pair.core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap();
+        let progress = pair
+            .core_b
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .unwrap();
         assert_eq!(progress.blocks_done, 1);
-        pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        pair.core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
 
         assert_eq!(finish(&pair, &started.file_id, &dir_dst), original);
         assert_sender_clean(&pair, &started.file_id);
@@ -793,20 +1000,31 @@ mod tests {
         let original: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
         let path = write_temp_file(&dir_src, "perdida.bin", &original);
         // O `FILE_METADATA` nunca chega a B: o app de A fecha antes.
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
 
         pair.core_a = open_core(&pair._dir_a);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Pending);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Pending
+        );
         reconnect(&pair, true);
 
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert!(resumed[0].needs_offer, "oferta sem resposta é reenviada");
         let offer = pair
             .core_a
             .seal_resumed_offer(pair.device_id_b.clone(), started.file_id.clone())
             .unwrap()
             .unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), offer).unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), offer)
+            .unwrap();
 
         // Uma segunda oferta selada é ignorada por B, que já a conhece.
         let again = pair
@@ -814,12 +1032,20 @@ mod tests {
             .seal_resumed_offer(pair.device_id_b.clone(), started.file_id.clone())
             .unwrap()
             .unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), again).unwrap();
-        assert_eq!(pair.core_b.list_active_file_transfer_ids().unwrap(), vec![started.file_id.clone()]);
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), again)
+            .unwrap();
+        assert_eq!(
+            pair.core_b.list_active_file_transfer_ids().unwrap(),
+            vec![started.file_id.clone()]
+        );
 
         assert_eq!(finish(&pair, &started.file_id, &dir_dst), original);
         assert_sender_clean(&pair, &started.file_id);
-        let after = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let after = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert!(after.is_empty());
     }
 
@@ -829,13 +1055,29 @@ mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let (started, _) = start_two_block_send(&pair, &dir_src);
         drive(&pair, &started.file_id, 1);
-        let before = pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap();
+        let before = pair
+            .core_a
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .unwrap();
 
-        let first = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
-        let second = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let first = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
+        let second = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
 
         assert_eq!(first, second);
-        assert_eq!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap(), before);
+        assert_eq!(
+            pair.core_a
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap(),
+            before
+        );
     }
 
     #[test]
@@ -843,13 +1085,29 @@ mod tests {
         let pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "a.bin", &[1u8; 3_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
         pair.core_a.lock().unwrap();
         pair.core_a.unlock().unwrap();
 
-        assert!(pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap().is_empty());
-        assert!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().is_none());
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        assert!(pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap()
+            .is_empty());
+        assert!(pair
+            .core_a
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .is_none());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -867,7 +1125,10 @@ mod tests {
         let pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "a.bin", &[9u8; 100_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
         pair.core_a.lock().unwrap();
         let copy = staging::staging_path(&pair.core_a.outgoing_dir, &fid(&started.file_id));
         let mut bytes = std::fs::read(&copy).unwrap();
@@ -876,11 +1137,17 @@ mod tests {
         pair.core_a.unlock().unwrap();
         reconnect(&pair, true);
 
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert_eq!(resumed.len(), 1);
         assert_eq!(resumed[0].direction, ResumedDirectionDto::Abandoned);
         assert!(resumed[0].sealed_notice.is_some());
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Failed);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Failed
+        );
         assert_sender_clean(&pair, &started.file_id);
     }
 
@@ -890,20 +1157,39 @@ mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let (started, _) = start_two_block_send(&pair, &dir_src);
         pair.core_b.lock().unwrap();
-        std::fs::remove_file(staging::staging_path(&pair.core_b.staging_dir, &fid(&started.file_id))).unwrap();
+        std::fs::remove_file(staging::staging_path(
+            &pair.core_b.staging_dir,
+            &fid(&started.file_id),
+        ))
+        .unwrap();
         pair.core_b.unlock().unwrap();
         reconnect(&pair, false);
 
-        let resumed = pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap();
+        let resumed = pair
+            .core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap();
         assert_eq!(resumed.len(), 1);
         assert_eq!(resumed[0].direction, ResumedDirectionDto::Abandoned);
-        assert!(pair.core_b.list_active_file_transfer_ids().unwrap().is_empty());
-        assert_eq!(received_message(&pair).delivery_state, DeliveryStateDto::Failed);
+        assert!(pair
+            .core_b
+            .list_active_file_transfer_ids()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            received_message(&pair).delivery_state,
+            DeliveryStateDto::Failed
+        );
 
         let notice = resumed[0].sealed_notice.clone().unwrap();
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), notice).unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), notice)
+            .unwrap();
         assert_sender_clean(&pair, &started.file_id);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Rejected);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Rejected
+        );
     }
 
     #[test]
@@ -912,42 +1198,111 @@ mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let (started, _) = start_two_block_send(&pair, &dir_src);
         // Um feedback de antes de o bloco 0 completar, entregue depois.
-        let early = pair.core_b.file_feedback(pair.device_id_a.clone(), started.file_id.clone()).unwrap();
+        let early = pair
+            .core_b
+            .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
+            .unwrap();
         drive(&pair, &started.file_id, 1);
-        assert_eq!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap().blocks_done, 1);
+        assert_eq!(
+            pair.core_a
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .blocks_done,
+            1
+        );
 
-        pair.core_a.receive_incoming(pair.device_id_b.clone(), early).unwrap();
+        pair.core_a
+            .receive_incoming(pair.device_id_b.clone(), early)
+            .unwrap();
 
-        assert_eq!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap().blocks_done, 1);
+        assert_eq!(
+            pair.core_a
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .blocks_done,
+            1
+        );
     }
 
     #[test]
     fn progress_reports_whether_the_offer_still_awaits_an_answer() {
         let dir_src = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_pending_offer(&dir_src);
-        assert!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap().awaiting_answer);
+        assert!(
+            pair.core_a
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .awaiting_answer
+        );
 
-        pair.core_b.accept_file_offer(started.file_id.clone()).unwrap();
-        let feedback = pair.core_b.file_feedback(pair.device_id_a.clone(), started.file_id.clone()).unwrap();
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), feedback).unwrap();
+        pair.core_b
+            .accept_file_offer(started.file_id.clone())
+            .unwrap();
+        let feedback = pair
+            .core_b
+            .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
+            .unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), feedback)
+            .unwrap();
 
-        assert!(!pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap().awaiting_answer);
-        assert!(!pair.core_b.transfer_progress(started.file_id).unwrap().unwrap().awaiting_answer);
+        assert!(
+            !pair
+                .core_a
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .awaiting_answer
+        );
+        assert!(
+            !pair
+                .core_b
+                .transfer_progress(started.file_id)
+                .unwrap()
+                .unwrap()
+                .awaiting_answer
+        );
     }
 
     #[test]
     fn seal_resumed_offer_only_seals_an_unanswered_send_of_that_contact() {
         let dir_src = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_pending_offer(&dir_src);
-        assert!(pair.core_a.seal_resumed_offer(pair.device_id_b.clone(), started.file_id.clone()).unwrap().is_some());
-        assert!(pair.core_a.seal_resumed_offer(vec![0xEE; 16], started.file_id.clone()).unwrap().is_none());
-        assert!(pair.core_a.seal_resumed_offer(pair.device_id_b.clone(), vec![0x11; 16]).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .seal_resumed_offer(pair.device_id_b.clone(), started.file_id.clone())
+            .unwrap()
+            .is_some());
+        assert!(pair
+            .core_a
+            .seal_resumed_offer(vec![0xEE; 16], started.file_id.clone())
+            .unwrap()
+            .is_none());
+        assert!(pair
+            .core_a
+            .seal_resumed_offer(pair.device_id_b.clone(), vec![0x11; 16])
+            .unwrap()
+            .is_none());
 
-        pair.core_b.accept_file_offer(started.file_id.clone()).unwrap();
-        let feedback = pair.core_b.file_feedback(pair.device_id_a.clone(), started.file_id.clone()).unwrap();
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), feedback).unwrap();
+        pair.core_b
+            .accept_file_offer(started.file_id.clone())
+            .unwrap();
+        let feedback = pair
+            .core_b
+            .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
+            .unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), feedback)
+            .unwrap();
 
-        assert!(pair.core_a.seal_resumed_offer(pair.device_id_b.clone(), started.file_id).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .seal_resumed_offer(pair.device_id_b.clone(), started.file_id)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -961,15 +1316,32 @@ mod tests {
 
         for core in [&pair.core_a, &pair.core_b] {
             let created = created_at(core, &started.file_id);
-            core.enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS - 1).unwrap();
-            assert!(core.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
-            core.enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS).unwrap();
-            assert!(core.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
+            core.enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS - 1)
+                .unwrap();
+            assert!(core
+                .store
+                .find_file_transfer(&fid(&started.file_id))
+                .unwrap()
+                .is_some());
+            core.enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS)
+                .unwrap();
+            assert!(core
+                .store
+                .find_file_transfer(&fid(&started.file_id))
+                .unwrap()
+                .is_none());
         }
         assert_sender_clean(&pair, &started.file_id);
         assert!(!staging_b.exists());
-        assert!(pair.core_b.transfer_progress(started.file_id.clone()).unwrap().is_none());
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Failed);
+        assert!(pair
+            .core_b
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Failed
+        );
     }
 
     #[test]
@@ -977,16 +1349,27 @@ mod tests {
         let mut pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "a.bin", &[2u8; 3_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
         // O bombeamento caiu e o Dart marcou falha; a retomada desfaz.
         pair.core_a.mark_message_failed(started.message_id).unwrap();
 
         pair.core_a = open_core(&pair._dir_a);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Failed);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Failed
+        );
         assert!(outgoing_copy_exists(&pair.core_a, &started.file_id));
         reconnect(&pair, true);
-        pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Pending);
+        pair.core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Pending
+        );
     }
 
     #[test]
@@ -996,8 +1379,13 @@ mod tests {
         let path = write_temp_file(&dir_src, "a.bin", &[2u8; 3_000]);
         pair.core_a.lock_sessions().unwrap().clear();
 
-        assert!(pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).is_err());
-        let leftovers = std::fs::read_dir(&pair.core_a.outgoing_dir).map(|d| d.count()).unwrap_or(0);
+        assert!(pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .is_err());
+        let leftovers = std::fs::read_dir(&pair.core_a.outgoing_dir)
+            .map(|d| d.count())
+            .unwrap_or(0);
         assert_eq!(leftovers, 0);
     }
 
@@ -1010,7 +1398,14 @@ mod tests {
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (started, original) = start_two_block_send(&pair, &dir_src);
         drive(&pair, &started.file_id, 1);
-        assert_eq!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap().blocks_done, 1);
+        assert_eq!(
+            pair.core_a
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .blocks_done,
+            1
+        );
 
         pair.core_b.lock().unwrap();
         // Tira a última página inteira do bloco 0, como se ela tivesse ficado só
@@ -1018,13 +1413,29 @@ mod tests {
         let path = staging::staging_path(&pair.core_b.staging_dir, &fid(&started.file_id));
         let len = std::fs::metadata(&path).unwrap().len();
         let page = (staging::PAGE_LEN + 40) as u64;
-        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(len - page).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(len - page)
+            .unwrap();
         pair.core_b.unlock().unwrap();
         reconnect(&pair, false);
 
-        pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap();
-        assert_eq!(pair.core_b.transfer_progress(started.file_id.clone()).unwrap().unwrap().blocks_done, 0);
-        pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        pair.core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap();
+        assert_eq!(
+            pair.core_b
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .blocks_done,
+            0
+        );
+        pair.core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
 
         assert_eq!(finish(&pair, &started.file_id, &dir_dst), original);
         assert_sender_clean(&pair, &started.file_id);
@@ -1051,10 +1462,27 @@ mod tests {
     /// Um handle já pronto para a Core de `pair.core_a`, montado a partir da
     /// linha e da cópia do envio `started`.
     fn rebuilt_send(pair: &EstablishedPair, started: &SendFileStartedDto) -> TransferHandle {
-        let stored = pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().unwrap();
+        let stored = pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .unwrap();
         let manifest = Manifest::decode(&stored.manifest_cbor).unwrap();
-        let reader = outgoing::open_outgoing_copy(&pair.core_a.outgoing_dir, &manifest, &stored.transfer_secret).unwrap();
-        TransferHandle::Send(OutgoingHandle::new(manifest, stored.kind, &stored.transfer_secret, reader, 0, false))
+        let reader = outgoing::open_outgoing_copy(
+            &pair.core_a.outgoing_dir,
+            &manifest,
+            &stored.transfer_secret,
+        )
+        .unwrap();
+        TransferHandle::Send(OutgoingHandle::new(
+            manifest,
+            stored.kind,
+            &stored.transfer_secret,
+            reader,
+            0,
+            false,
+        ))
     }
 
     #[test]
@@ -1062,12 +1490,18 @@ mod tests {
         let pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "a.bin", &[4u8; 3_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
         let handle = rebuilt_send(&pair, &started);
 
         pair.core_a.lock().unwrap();
 
-        assert!(!pair.core_a.install_handle(fid(&started.file_id), handle, None).unwrap());
+        assert!(!pair
+            .core_a
+            .install_handle(fid(&started.file_id), handle, None)
+            .unwrap());
         assert!(pair.core_a.lock_transfers().unwrap().is_empty());
     }
 
@@ -1076,13 +1510,25 @@ mod tests {
         let pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "a.bin", &[4u8; 3_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
         let handle = rebuilt_send(&pair, &started);
 
-        pair.core_a.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_a
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
 
-        assert!(!pair.core_a.install_handle(fid(&started.file_id), handle, None).unwrap());
-        assert!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().is_none());
+        assert!(!pair
+            .core_a
+            .install_handle(fid(&started.file_id), handle, None)
+            .unwrap());
+        assert!(pair
+            .core_a
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -1092,16 +1538,30 @@ mod tests {
         let mut started = Vec::new();
         for name in ["a.bin", "b.bin"] {
             let path = write_temp_file(&dir_src, name, &[5u8; 3_000]);
-            started.push(pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap());
+            started.push(
+                pair.core_a
+                    .start_send_file(pair.device_id_b.clone(), path, false)
+                    .unwrap(),
+            );
         }
         pair.core_a.lock().unwrap();
-        std::fs::remove_file(staging::staging_path(&pair.core_a.outgoing_dir, &fid(&started[0].file_id))).unwrap();
+        std::fs::remove_file(staging::staging_path(
+            &pair.core_a.outgoing_dir,
+            &fid(&started[0].file_id),
+        ))
+        .unwrap();
         pair.core_a.unlock().unwrap();
         reconnect(&pair, true);
 
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
 
-        let directions: Vec<_> = resumed.iter().map(|r| (r.file_id.clone(), r.direction)).collect();
+        let directions: Vec<_> = resumed
+            .iter()
+            .map(|r| (r.file_id.clone(), r.direction))
+            .collect();
         assert_eq!(
             directions,
             vec![
@@ -1109,7 +1569,10 @@ mod tests {
                 (started[1].file_id.clone(), ResumedDirectionDto::Send),
             ]
         );
-        assert_eq!(state_of(&pair, started[0].message_id), DeliveryStateDto::Failed);
+        assert_eq!(
+            state_of(&pair, started[0].message_id),
+            DeliveryStateDto::Failed
+        );
     }
 
     #[test]
@@ -1117,12 +1580,22 @@ mod tests {
         let pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "a.bin", &[6u8; 3_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
 
         pair.core_a.lock().unwrap();
 
-        assert!(matches!(pair.core_a.next_outgoing_wire_chunk(started.file_id.clone()), Err(FfiError::Locked)));
-        assert!(matches!(pair.core_a.transfer_progress(started.file_id), Err(FfiError::Locked)));
+        assert!(matches!(
+            pair.core_a
+                .next_outgoing_wire_chunk(started.file_id.clone()),
+            Err(FfiError::Locked)
+        ));
+        assert!(matches!(
+            pair.core_a.transfer_progress(started.file_id),
+            Err(FfiError::Locked)
+        ));
     }
 
     #[test]
@@ -1138,10 +1611,16 @@ mod tests {
         // Evento de sessão e canal novo pedem a mesma retomada ao mesmo tempo.
         std::thread::scope(|scope| {
             for _ in 0..4 {
-                scope.spawn(|| pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap());
+                scope.spawn(|| {
+                    pair.core_b
+                        .resume_transfers(pair.device_id_a.clone())
+                        .unwrap()
+                });
             }
         });
-        pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        pair.core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
 
         assert_eq!(finish(&pair, &started.file_id, &dir_dst), original);
         assert_sender_clean(&pair, &started.file_id);
@@ -1158,13 +1637,22 @@ mod tests {
         // `finish_receive` em andamento: o handle saiu do mapa e o id está reservado.
         let (handle, claim) = pair.core_b.take_for_finish(file_id).unwrap().unwrap();
         let before = std::fs::metadata(&staging).unwrap().len();
-        let resumed = pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap();
+        let resumed = pair
+            .core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap();
 
         assert!(resumed.is_empty(), "a retomada espera quem está terminando");
         assert_eq!(std::fs::metadata(&staging).unwrap().len(), before);
         drop(claim);
         drop(handle);
-        assert_eq!(pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap().len(), 1);
+        assert_eq!(
+            pair.core_b
+                .resume_transfers(pair.device_id_a.clone())
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     /// `/dev/full` abre para escrita e falha em toda escrita: é o disco cheio no
@@ -1176,20 +1664,42 @@ mod tests {
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let original: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
         let path = write_temp_file(&dir_src, "a.bin", &original);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata)
+            .unwrap();
         drive(&pair, &started.file_id, 1);
 
         assert!(pair
             .core_b
-            .finish_receive_file(pair.device_id_a.clone(), started.file_id.clone(), "/dev/full".to_owned())
+            .finish_receive_file(
+                pair.device_id_a.clone(),
+                started.file_id.clone(),
+                "/dev/full".to_owned()
+            )
             .is_err());
 
-        let progress = pair.core_b.transfer_progress(started.file_id.clone()).unwrap().unwrap();
+        let progress = pair
+            .core_b
+            .transfer_progress(started.file_id.clone())
+            .unwrap()
+            .unwrap();
         assert!(progress.is_complete, "o handle volta ao mapa, completo");
         assert!(pair.core_b.transfer_claims.lock().unwrap().is_empty());
-        assert!(pair.core_b.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
-        assert_eq!(finish(&pair, &started.file_id, &dir_dst), original, "só decifra de novo");
+        assert!(pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            finish(&pair, &started.file_id, &dir_dst),
+            original,
+            "só decifra de novo"
+        );
         assert_sender_clean(&pair, &started.file_id);
     }
 
@@ -1198,17 +1708,32 @@ mod tests {
         let pair = established_pair();
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let path = write_temp_file(&dir_src, "a.bin", &[3u8; 5_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata)
+            .unwrap();
         drive(&pair, &started.file_id, 1);
 
         let as_audio = dir_dst.path().join("nota.viska-audio");
         assert!(pair
             .core_b
-            .finish_receive_audio(pair.device_id_a.clone(), started.file_id.clone(), as_audio.to_str().unwrap().to_owned())
+            .finish_receive_audio(
+                pair.device_id_a.clone(),
+                started.file_id.clone(),
+                as_audio.to_str().unwrap().to_owned()
+            )
             .is_err());
 
-        assert!(pair.core_b.transfer_progress(started.file_id.clone()).unwrap().unwrap().is_complete);
+        assert!(
+            pair.core_b
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .is_complete
+        );
         assert_eq!(finish(&pair, &started.file_id, &dir_dst), vec![3u8; 5_000]);
     }
 
@@ -1217,14 +1742,28 @@ mod tests {
         let pair = established_pair();
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let path = write_temp_file(&dir_src, "a.bin", &[5u8; 5_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata)
+            .unwrap();
         drive(&pair, &started.file_id, 1);
         // A retomada listou a linha antes de o recebimento terminar.
-        let stale = pair.core_b.store.find_file_transfer(&fid(&started.file_id)).unwrap().unwrap();
+        let stale = pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .unwrap();
         let dst = dir_dst.path().join("a.bin");
         pair.core_b
-            .finish_receive_file(pair.device_id_a.clone(), started.file_id.clone(), dst.to_str().unwrap().to_owned())
+            .finish_receive_file(
+                pair.device_id_a.clone(),
+                started.file_id.clone(),
+                dst.to_str().unwrap().to_owned(),
+            )
             .unwrap();
 
         let device_a: [u8; DEVICE_ID_LEN] = pair.device_id_a.clone().try_into().unwrap();
@@ -1237,20 +1776,34 @@ mod tests {
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let original: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
         let path = write_temp_file(&dir_src, "a.bin", &original);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata)
+            .unwrap();
         drive(&pair, &started.file_id, 1);
         pair.core_b.lock_sessions().unwrap().clear();
 
         let dst = dir_dst.path().join("recebido.bin");
         let sealed = pair
             .core_b
-            .finish_receive_file(pair.device_id_a.clone(), started.file_id.clone(), dst.to_str().unwrap().to_owned())
+            .finish_receive_file(
+                pair.device_id_a.clone(),
+                started.file_id.clone(),
+                dst.to_str().unwrap().to_owned(),
+            )
             .unwrap();
 
         assert!(sealed.is_none(), "sem sessão, o aviso se perde");
         assert_eq!(std::fs::read(dst).unwrap(), original, "mas o arquivo fica");
-        assert!(pair.core_b.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
+        assert!(pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_none());
     }
 
     /// Verificação simples, sequencial: a corrida que `install_handle` evita
@@ -1267,10 +1820,16 @@ mod tests {
         pair.core_b.unlock().unwrap();
         reconnect(&pair, false);
 
-        pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap();
+        pair.core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap();
 
         assert!(pair.core_b.transfer_claims.lock().unwrap().is_empty());
-        let (handle, claim) = pair.core_b.take_for_finish(fid(&started.file_id)).unwrap().unwrap();
+        let (handle, claim) = pair
+            .core_b
+            .take_for_finish(fid(&started.file_id))
+            .unwrap()
+            .unwrap();
         drop(claim);
         drop(handle);
     }
@@ -1280,18 +1839,40 @@ mod tests {
         let pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let (started, _) = start_two_block_send(&pair, &dir_src);
-        let early = pair.core_b.file_feedback(pair.device_id_a.clone(), started.file_id.clone()).unwrap();
+        let early = pair
+            .core_b
+            .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
+            .unwrap();
         drive(&pair, &started.file_id, 1);
         // A sessão de A troca (o par reabriu) sem que B fique para trás.
-        if let Some(TransferHandle::Send(send)) = pair.core_a.lock_transfers().unwrap().get_mut(&fid(&started.file_id)) {
+        if let Some(TransferHandle::Send(send)) = pair
+            .core_a
+            .lock_transfers()
+            .unwrap()
+            .get_mut(&fid(&started.file_id))
+        {
             send.generation = u32::MAX;
         }
-        let in_step = pair.core_b.file_feedback(pair.device_id_a.clone(), started.file_id.clone()).unwrap();
-        pair.core_a.receive_incoming(pair.device_id_b.clone(), in_step).unwrap();
+        let in_step = pair
+            .core_b
+            .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
+            .unwrap();
+        pair.core_a
+            .receive_incoming(pair.device_id_b.clone(), in_step)
+            .unwrap();
 
-        pair.core_a.receive_incoming(pair.device_id_b.clone(), early).unwrap();
+        pair.core_a
+            .receive_incoming(pair.device_id_b.clone(), early)
+            .unwrap();
 
-        assert_eq!(pair.core_a.transfer_progress(started.file_id.clone()).unwrap().unwrap().blocks_done, 1);
+        assert_eq!(
+            pair.core_a
+                .transfer_progress(started.file_id.clone())
+                .unwrap()
+                .unwrap()
+                .blocks_done,
+            1
+        );
     }
 
     /// Dois `Core` só pareados, sem nenhum handshake: o estado de quem enfileira
@@ -1309,12 +1890,21 @@ mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "fila.bin", &[1u8; 3_000]);
 
-        let queued = core.queue_send_file(peer.clone(), path.clone(), false).unwrap();
+        let queued = core
+            .queue_send_file(peer.clone(), path.clone(), false)
+            .unwrap();
 
-        let row = core.store.find_file_transfer(&fid(&queued.file_id)).unwrap().unwrap();
+        let row = core
+            .store
+            .find_file_transfer(&fid(&queued.file_id))
+            .unwrap()
+            .unwrap();
         assert!(!row.answered);
         assert!(outgoing_copy_exists(&core, &queued.file_id));
-        assert!(core.transfer_progress(queued.file_id.clone()).unwrap().is_none());
+        assert!(core
+            .transfer_progress(queued.file_id.clone())
+            .unwrap()
+            .is_none());
         let timeline = core.list_messages(peer).unwrap();
         assert_eq!(timeline[0].delivery_state, DeliveryStateDto::Pending);
         assert_eq!(timeline[0].id, queued.message_id);
@@ -1329,11 +1919,17 @@ mod tests {
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let original: Vec<u8> = (0..30_000u32).map(|i| (i % 251) as u8).collect();
         let path = write_temp_file(&dir_src, "enfileirado.bin", &original);
-        let queued = pair.core_a.queue_send_file(pair.device_id_b.clone(), path, false).unwrap();
+        let queued = pair
+            .core_a
+            .queue_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
 
         pair.core_a = open_core(&pair._dir_a);
         reconnect(&pair, true);
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert_eq!(resumed.len(), 1);
         assert!(resumed[0].needs_offer, "nenhuma oferta saiu ainda");
         assert_eq!(resumed[0].message_id, Some(queued.message_id));
@@ -1343,7 +1939,9 @@ mod tests {
             .seal_resumed_offer(pair.device_id_b.clone(), queued.file_id.clone())
             .unwrap()
             .expect("a sessão cifra");
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), offer).unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), offer)
+            .unwrap();
 
         assert_eq!(finish(&pair, &queued.file_id, &dir_dst), original);
         assert_sender_clean(&pair, &queued.file_id);
@@ -1355,14 +1953,24 @@ mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "a.bin", b"x");
         for _ in 0..crate::ffi::transfer::MAX_QUEUED_TRANSFERS {
-            core.queue_send_file(peer.clone(), path.clone(), false).unwrap();
+            core.queue_send_file(peer.clone(), path.clone(), false)
+                .unwrap();
         }
         let before = std::fs::read_dir(&core.outgoing_dir).unwrap().count();
 
-        assert_eq!(core.queue_send_file(peer.clone(), path, false), Err(FfiError::QueueFull));
+        assert_eq!(
+            core.queue_send_file(peer.clone(), path, false),
+            Err(FfiError::QueueFull)
+        );
 
-        assert_eq!(std::fs::read_dir(&core.outgoing_dir).unwrap().count(), before);
-        assert_eq!(core.list_messages(peer).unwrap().len(), crate::ffi::transfer::MAX_QUEUED_TRANSFERS);
+        assert_eq!(
+            std::fs::read_dir(&core.outgoing_dir).unwrap().count(),
+            before
+        );
+        assert_eq!(
+            core.list_messages(peer).unwrap().len(),
+            crate::ffi::transfer::MAX_QUEUED_TRANSFERS
+        );
     }
 
     #[test]
@@ -1385,11 +1993,19 @@ mod tests {
         let queued = core.queue_send_audio(peer.clone(), path, false).unwrap();
         let queued_at = created_at(&core, &queued.file_id);
 
-        core.enforce_transfer_deadlines_at(queued_at + OFFER_RESPONSE_TIMEOUT_SECS + 1).unwrap();
+        core.enforce_transfer_deadlines_at(queued_at + OFFER_RESPONSE_TIMEOUT_SECS + 1)
+            .unwrap();
 
-        assert!(core.store.find_file_transfer(&fid(&queued.file_id)).unwrap().is_none());
+        assert!(core
+            .store
+            .find_file_transfer(&fid(&queued.file_id))
+            .unwrap()
+            .is_none());
         assert!(!outgoing_copy_exists(&core, &queued.file_id));
-        assert_eq!(core.list_messages(peer).unwrap()[0].delivery_state, DeliveryStateDto::Expired);
+        assert_eq!(
+            core.list_messages(peer).unwrap()[0].delivery_state,
+            DeliveryStateDto::Expired
+        );
     }
 
     #[test]
@@ -1410,26 +2026,50 @@ mod tests {
             .queue_send_file(pair.device_id_b.clone(), path, false)
             .unwrap();
         assert!(outgoing_copy_exists(&pair.core_a, &queued.file_id));
-        assert!(pair.core_a.get_message(queued.message_id).unwrap().unwrap().can_cancel_queued);
+        assert!(
+            pair.core_a
+                .get_message(queued.message_id)
+                .unwrap()
+                .unwrap()
+                .can_cancel_queued
+        );
         assert!(pair.core_a.list_messages(pair.device_id_b.clone()).unwrap()[0].can_cancel_queued);
 
-        let cancelled = pair.core_a.cancel_queued_transfer(queued.message_id).unwrap();
+        let cancelled = pair
+            .core_a
+            .cancel_queued_transfer(queued.message_id)
+            .unwrap();
         assert_eq!(cancelled, Some(queued.file_id.clone()));
 
-        assert!(pair.core_a.store.find_file_transfer(&fid(&queued.file_id)).unwrap().is_none());
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&queued.file_id))
+            .unwrap()
+            .is_none());
         assert!(!outgoing_copy_exists(&pair.core_a, &queued.file_id));
-        assert!(pair.core_a.list_messages(pair.device_id_b.clone()).unwrap().is_empty());
+        assert!(pair
+            .core_a
+            .list_messages(pair.device_id_b.clone())
+            .unwrap()
+            .is_empty());
 
         let events = seen.lock().unwrap();
         assert_eq!(
             events.last().map(|e| (e.message_id, e.kind)),
-            Some((queued.message_id, crate::ffi::types::MessageEventKind::Removed))
+            Some((
+                queued.message_id,
+                crate::ffi::types::MessageEventKind::Removed
+            ))
         );
         drop(events);
 
         // Ao estabelecer a sessão depois do cancelamento, nenhuma oferta sai.
         reconnect(&pair, true);
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert!(resumed.is_empty());
         assert_eq!(
             pair.core_a
@@ -1447,7 +2087,10 @@ mod tests {
 
         let mut queued_ids = Vec::new();
         for _ in 0..crate::ffi::transfer::MAX_QUEUED_TRANSFERS {
-            queued_ids.push(core.queue_send_audio(peer.clone(), path.clone(), false).unwrap());
+            queued_ids.push(
+                core.queue_send_audio(peer.clone(), path.clone(), false)
+                    .unwrap(),
+            );
         }
         assert_eq!(
             core.queue_send_audio(peer.clone(), path.clone(), false),
@@ -1458,7 +2101,11 @@ mod tests {
         let cancelled = core.cancel_queued_transfer(first.message_id).unwrap();
         assert_eq!(cancelled, Some(first.file_id.clone()));
         assert!(!outgoing_copy_exists(&core, &first.file_id));
-        assert!(core.store.find_file_transfer(&fid(&first.file_id)).unwrap().is_none());
+        assert!(core
+            .store
+            .find_file_transfer(&fid(&first.file_id))
+            .unwrap()
+            .is_none());
         assert_eq!(
             core.list_messages(peer.clone()).unwrap().len(),
             crate::ffi::transfer::MAX_QUEUED_TRANSFERS - 1
@@ -1479,9 +2126,26 @@ mod tests {
             .core_a
             .start_send_file(pair.device_id_b.clone(), path.clone(), false)
             .unwrap();
-        assert!(!pair.core_a.get_message(started.message_id).unwrap().unwrap().can_cancel_queued);
-        assert_eq!(pair.core_a.cancel_queued_transfer(started.message_id).unwrap(), None);
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        assert!(
+            !pair
+                .core_a
+                .get_message(started.message_id)
+                .unwrap()
+                .unwrap()
+                .can_cancel_queued
+        );
+        assert_eq!(
+            pair.core_a
+                .cancel_queued_transfer(started.message_id)
+                .unwrap(),
+            None
+        );
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
 
         // Mesmo depois de trancar e destrancar (sem handle em RAM), `offered` segue verdadeiro.
         pair.core_a.lock().unwrap();
@@ -1490,26 +2154,63 @@ mod tests {
             Err(FfiError::Locked)
         );
         pair.core_a.unlock().unwrap();
-        assert!(!pair.core_a.get_message(started.message_id).unwrap().unwrap().can_cancel_queued);
-        assert_eq!(pair.core_a.cancel_queued_transfer(started.message_id).unwrap(), None);
+        assert!(
+            !pair
+                .core_a
+                .get_message(started.message_id)
+                .unwrap()
+                .unwrap()
+                .can_cancel_queued
+        );
+        assert_eq!(
+            pair.core_a
+                .cancel_queued_transfer(started.message_id)
+                .unwrap(),
+            None
+        );
 
         // 2. Item enfileirado retomado (`resume_transfers` instalou handle em RAM) não é cancelado.
         let queued = pair
             .core_a
             .queue_send_file(pair.device_id_b.clone(), path, false)
             .unwrap();
-        assert!(pair.core_a.get_message(queued.message_id).unwrap().unwrap().can_cancel_queued);
+        assert!(
+            pair.core_a
+                .get_message(queued.message_id)
+                .unwrap()
+                .unwrap()
+                .can_cancel_queued
+        );
         reconnect(&pair, true);
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert!(resumed.iter().any(|r| r.file_id == queued.file_id));
-        assert!(!pair.core_a.get_message(queued.message_id).unwrap().unwrap().can_cancel_queued);
-        assert_eq!(pair.core_a.cancel_queued_transfer(queued.message_id).unwrap(), None);
-        assert!(pair.core_a.store.find_file_transfer(&fid(&queued.file_id)).unwrap().is_some());
+        assert!(
+            !pair
+                .core_a
+                .get_message(queued.message_id)
+                .unwrap()
+                .unwrap()
+                .can_cancel_queued
+        );
+        assert_eq!(
+            pair.core_a
+                .cancel_queued_transfer(queued.message_id)
+                .unwrap(),
+            None
+        );
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&queued.file_id))
+            .unwrap()
+            .is_some());
 
         // 3. ID desconhecido é no-op silencioso.
         assert_eq!(pair.core_a.cancel_queued_transfer(999_999).unwrap(), None);
     }
-
 
     // --- Fim de um lado só (§7.8) ---
 
@@ -1533,7 +2234,12 @@ mod tests {
     }
 
     /// O que o Dart faz com `NoticeReady`: sela o aviso e o entrega ao par.
-    fn deliver_notice(from: &Core, to: &Core, to_peer: Vec<u8>, request: &crate::ffi::types::TransferEventDto) {
+    fn deliver_notice(
+        from: &Core,
+        to: &Core,
+        to_peer: Vec<u8>,
+        request: &crate::ffi::types::TransferEventDto,
+    ) {
         let sealed = from
             .seal_end_notice(request.peer_device_id.clone(), request.file_id.clone())
             .unwrap()
@@ -1542,10 +2248,23 @@ mod tests {
     }
 
     fn assert_receiver_clean(pair: &EstablishedPair, file_id: &[u8]) {
-        assert!(pair.core_b.store.find_file_transfer(&fid(file_id)).unwrap().is_none());
+        assert!(pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(file_id))
+            .unwrap()
+            .is_none());
         assert!(!staging::staging_path(&pair.core_b.staging_dir, &fid(file_id)).exists());
-        assert!(pair.core_b.transfer_progress(file_id.to_vec()).unwrap().is_none());
-        assert!(pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap().is_empty());
+        assert!(pair
+            .core_b
+            .transfer_progress(file_id.to_vec())
+            .unwrap()
+            .is_none());
+        assert!(pair
+            .core_b
+            .resume_transfers(pair.device_id_a.clone())
+            .unwrap()
+            .is_empty());
     }
 
     /// Esquece os pedidos de aviso já feitos, como se o intervalo entre eles
@@ -1559,34 +2278,69 @@ mod tests {
         let pair = established_pair();
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let path = write_temp_file(&dir_src, "a.bin", &[5u8; 20_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone()).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone())
+            .unwrap();
         drive(&pair, &started.file_id, 1);
         let dst = dir_dst.path().join("a.bin");
         let lost = pair
             .core_b
-            .finish_receive_file(pair.device_id_a.clone(), started.file_id.clone(), dst.to_str().unwrap().to_owned())
+            .finish_receive_file(
+                pair.device_id_a.clone(),
+                started.file_id.clone(),
+                dst.to_str().unwrap().to_owned(),
+            )
             .unwrap();
-        assert!(lost.is_some(), "o FILE_COMPLETE foi selado, e se perde no caminho");
+        assert!(
+            lost.is_some(),
+            "o FILE_COMPLETE foi selado, e se perde no caminho"
+        );
         pair.core_a.lock().unwrap();
         pair.core_a.unlock().unwrap();
         reconnect(&pair, true);
         let seen = watch_events(&pair.core_b);
 
-        assert_eq!(pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap().len(), 1);
+        assert_eq!(
+            pair.core_a
+                .resume_transfers(pair.device_id_b.clone())
+                .unwrap()
+                .len(),
+            1
+        );
         let mut symbols = 0;
-        while let Some(chunk) = pair.core_a.next_outgoing_wire_chunk(started.file_id.clone()).unwrap() {
-            assert!(pair.core_b.ingest_incoming_wire_bytes(chunk).unwrap().is_none());
+        while let Some(chunk) = pair
+            .core_a
+            .next_outgoing_wire_chunk(started.file_id.clone())
+            .unwrap()
+        {
+            assert!(pair
+                .core_b
+                .ingest_incoming_wire_bytes(chunk)
+                .unwrap()
+                .is_none());
             symbols += 1;
         }
         assert!(symbols > 1);
         let requests = take_notice_requests(&seen);
         assert_eq!(requests.len(), 1, "uma rajada de símbolos pede um aviso só");
         assert_eq!(requests[0].peer_device_id, pair.device_id_a);
-        deliver_notice(&pair.core_b, &pair.core_a, pair.device_id_b.clone(), &requests[0]);
+        deliver_notice(
+            &pair.core_b,
+            &pair.core_a,
+            pair.device_id_b.clone(),
+            &requests[0],
+        );
 
         assert_sender_clean(&pair, &started.file_id);
-        assert!(pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap().is_empty());
+        assert!(pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -1596,16 +2350,28 @@ mod tests {
         let (started, _) = start_two_block_send(&pair, &dir_src);
         drive(&pair, &started.file_id, 1);
         pair.core_a.lock().unwrap();
-        std::fs::remove_file(staging::staging_path(&pair.core_a.outgoing_dir, &fid(&started.file_id))).unwrap();
+        std::fs::remove_file(staging::staging_path(
+            &pair.core_a.outgoing_dir,
+            &fid(&started.file_id),
+        ))
+        .unwrap();
         pair.core_a.unlock().unwrap();
         reconnect(&pair, true);
 
-        let resumed = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let resumed = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert_eq!(resumed.len(), 1);
         assert_eq!(resumed[0].direction, ResumedDirectionDto::Abandoned);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Failed);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Failed
+        );
         let notice = resumed[0].sealed_notice.clone().unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), notice).unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), notice)
+            .unwrap();
 
         assert_receiver_clean(&pair, &started.file_id);
     }
@@ -1617,19 +2383,42 @@ mod tests {
         let (started, _) = start_two_block_send(&pair, &dir_src);
         drive(&pair, &started.file_id, 1);
         pair.core_a.lock().unwrap();
-        std::fs::remove_file(staging::staging_path(&pair.core_a.outgoing_dir, &fid(&started.file_id))).unwrap();
+        std::fs::remove_file(staging::staging_path(
+            &pair.core_a.outgoing_dir,
+            &fid(&started.file_id),
+        ))
+        .unwrap();
         pair.core_a.unlock().unwrap();
         reconnect(&pair, true);
-        let lost = pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap();
+        let lost = pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap();
         assert_eq!(lost[0].direction, ResumedDirectionDto::Abandoned);
         let seen = watch_events(&pair.core_a);
 
-        assert_eq!(pair.core_b.resume_transfers(pair.device_id_a.clone()).unwrap().len(), 1);
-        let feedback = pair.core_b.file_feedback(pair.device_id_a.clone(), started.file_id.clone()).unwrap();
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), feedback).unwrap();
+        assert_eq!(
+            pair.core_b
+                .resume_transfers(pair.device_id_a.clone())
+                .unwrap()
+                .len(),
+            1
+        );
+        let feedback = pair
+            .core_b
+            .file_feedback(pair.device_id_a.clone(), started.file_id.clone())
+            .unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), feedback)
+            .unwrap();
         let requests = take_notice_requests(&seen);
         assert_eq!(requests.len(), 1);
-        deliver_notice(&pair.core_a, &pair.core_b, pair.device_id_a.clone(), &requests[0]);
+        deliver_notice(
+            &pair.core_a,
+            &pair.core_b,
+            pair.device_id_a.clone(),
+            &requests[0],
+        );
 
         assert_receiver_clean(&pair, &started.file_id);
     }
@@ -1642,10 +2431,17 @@ mod tests {
         drive(&pair, &started.file_id, 1);
         let seen = watch_events(&pair.core_a);
 
-        pair.core_a.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_a
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         let requests = take_notice_requests(&seen);
         assert_eq!(requests.len(), 1, "cancelar já pede o aviso");
-        deliver_notice(&pair.core_a, &pair.core_b, pair.device_id_a.clone(), &requests[0]);
+        deliver_notice(
+            &pair.core_a,
+            &pair.core_b,
+            pair.device_id_a.clone(),
+            &requests[0],
+        );
 
         assert_sender_clean(&pair, &started.file_id);
         assert_receiver_clean(&pair, &started.file_id);
@@ -1676,15 +2472,25 @@ mod tests {
         assert_eq!(receiving.cancellable_file_id, Some(started.file_id.clone()));
         let seen = watch_events(&pair.core_b);
 
-        pair.core_b.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         let requests = take_notice_requests(&seen);
-        deliver_notice(&pair.core_b, &pair.core_a, pair.device_id_b.clone(), &requests[0]);
+        deliver_notice(
+            &pair.core_b,
+            &pair.core_a,
+            pair.device_id_b.clone(),
+            &requests[0],
+        );
 
         let after = received_message(&pair);
         assert_eq!(after.delivery_state, DeliveryStateDto::Failed);
         assert_eq!(after.cancellable_file_id, None);
         assert_receiver_clean(&pair, &started.file_id);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Rejected);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Rejected
+        );
     }
 
     #[test]
@@ -1695,8 +2501,15 @@ mod tests {
         drive(&pair, &started.file_id, 1);
         let seen = watch_events(&pair.core_a);
 
-        pair.core_a.cancel_transfer(started.file_id.clone()).unwrap();
-        deliver_notice(&pair.core_a, &pair.core_b, pair.device_id_a.clone(), &take_notice_requests(&seen)[0]);
+        pair.core_a
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
+        deliver_notice(
+            &pair.core_a,
+            &pair.core_b,
+            pair.device_id_a.clone(),
+            &take_notice_requests(&seen)[0],
+        );
 
         let received = received_message(&pair);
         assert_eq!(received.delivery_state, DeliveryStateDto::Failed);
@@ -1718,18 +2531,37 @@ mod tests {
         assert_eq!(before.cancellable_file_id, Some(started.file_id.clone()));
         let seen = watch_events(&pair.core_a);
 
-        pair.core_a.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_a
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         let requests = take_notice_requests(&seen);
         assert_eq!(requests.len(), 1);
-        deliver_notice(&pair.core_a, &pair.core_b, pair.device_id_a.clone(), &requests[0]);
+        deliver_notice(
+            &pair.core_a,
+            &pair.core_b,
+            pair.device_id_a.clone(),
+            &requests[0],
+        );
 
         let after = outgoing_message(&pair, started.message_id);
-        assert_eq!(after.delivery_state, DeliveryStateDto::Failed, "a mensagem fica, como falha");
+        assert_eq!(
+            after.delivery_state,
+            DeliveryStateDto::Failed,
+            "a mensagem fica, como falha"
+        );
         assert_eq!(after.cancellable_file_id, None);
         assert_sender_clean(&pair, &started.file_id);
-        assert!(pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap().is_empty());
+        assert!(pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap()
+            .is_empty());
         assert_receiver_clean(&pair, &started.file_id);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Failed, "retomar não reabre");
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Failed,
+            "retomar não reabre"
+        );
     }
 
     #[test]
@@ -1737,18 +2569,32 @@ mod tests {
         let pair = established_pair();
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let path = write_temp_file(&dir_src, "a.bin", &[5u8; 20_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone()).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone())
+            .unwrap();
         drive(&pair, &started.file_id, 1);
         let dst = dir_dst.path().join("a.bin");
         let complete = pair
             .core_b
-            .finish_receive_file(pair.device_id_a.clone(), started.file_id.clone(), dst.to_str().unwrap().to_owned())
+            .finish_receive_file(
+                pair.device_id_a.clone(),
+                started.file_id.clone(),
+                dst.to_str().unwrap().to_owned(),
+            )
             .unwrap()
             .expect("com sessão, o FILE_COMPLETE sai selado");
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), complete).unwrap();
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), complete)
+            .unwrap();
 
-        assert_eq!(outgoing_message(&pair, started.message_id).cancellable_file_id, None);
+        assert_eq!(
+            outgoing_message(&pair, started.message_id).cancellable_file_id,
+            None
+        );
         let received = received_message(&pair);
         assert_eq!(received.body, "a.bin");
         assert_eq!(received.delivery_state, DeliveryStateDto::Delivered);
@@ -1760,25 +2606,47 @@ mod tests {
         let pair = established_pair();
         let dir_src = tempfile::tempdir().unwrap();
         let path = write_temp_file(&dir_src, "voz.viska-audio", &[9u8; 4_096]);
-        let started = pair.core_a.start_send_audio(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone()).unwrap();
+        let started = pair
+            .core_a
+            .start_send_audio(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone())
+            .unwrap();
         let received = pair.core_b.list_messages(pair.device_id_a.clone()).unwrap();
         assert_eq!(received.len(), 1);
-        assert_eq!(received[0].cancellable_file_id, Some(started.file_id.clone()));
+        assert_eq!(
+            received[0].cancellable_file_id,
+            Some(started.file_id.clone())
+        );
         let seen = watch_events(&pair.core_b);
 
-        pair.core_b.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         let requests = take_notice_requests(&seen);
         assert_eq!(requests.len(), 1);
-        deliver_notice(&pair.core_b, &pair.core_a, pair.device_id_b.clone(), &requests[0]);
+        deliver_notice(
+            &pair.core_b,
+            &pair.core_a,
+            pair.device_id_b.clone(),
+            &requests[0],
+        );
 
         let after = pair.core_b.get_message(received[0].id).unwrap().unwrap();
         assert_eq!(after.delivery_state, DeliveryStateDto::Failed);
         assert_eq!(after.cancellable_file_id, None);
         assert_receiver_clean(&pair, &started.file_id);
         assert_sender_clean(&pair, &started.file_id);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Rejected);
-        assert!(pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap().is_empty());
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Rejected
+        );
+        assert!(pair
+            .core_a
+            .resume_transfers(pair.device_id_b.clone())
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -1789,31 +2657,66 @@ mod tests {
         drive(&pair, &started.file_id, 1);
         let seen = watch_events(&pair.core_b);
 
-        pair.core_b.cancel_transfer(started.file_id.clone()).unwrap();
-        assert_eq!(take_notice_requests(&seen).len(), 1, "o primeiro aviso se perde");
+        pair.core_b
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
+        assert_eq!(
+            take_notice_requests(&seen).len(),
+            1,
+            "o primeiro aviso se perde"
+        );
         forget_notice_requests(&pair.core_b);
-        let chunk = pair.core_a.next_outgoing_wire_chunk(started.file_id.clone()).unwrap().unwrap();
+        let chunk = pair
+            .core_a
+            .next_outgoing_wire_chunk(started.file_id.clone())
+            .unwrap()
+            .unwrap();
         pair.core_b.ingest_incoming_wire_bytes(chunk).unwrap();
         let requests = take_notice_requests(&seen);
         assert_eq!(requests.len(), 1);
-        deliver_notice(&pair.core_b, &pair.core_a, pair.device_id_b.clone(), &requests[0]);
+        deliver_notice(
+            &pair.core_b,
+            &pair.core_a,
+            pair.device_id_b.clone(),
+            &requests[0],
+        );
 
         assert_sender_clean(&pair, &started.file_id);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Rejected);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Rejected
+        );
     }
 
     /// Troca o recebimento de B por um cuja raiz Merkle não é a do conteúdo que A
     /// manda. Adulterar o `.staging` não serviria: a raiz é calculada sobre o
     /// que foi decodificado em memória, e uma página adulterada falha no AEAD.
     fn expect_another_root(pair: &EstablishedPair, file_id: &[u8]) {
-        let stored = pair.core_b.store.find_file_transfer(&fid(file_id)).unwrap().unwrap();
+        let stored = pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(file_id))
+            .unwrap()
+            .unwrap();
         let mut manifest = Manifest::decode(&stored.manifest_cbor).unwrap();
         manifest.merkle_root[0] ^= 1;
         pair.core_b.lock_transfers().unwrap().remove(&fid(file_id));
-        std::fs::remove_file(staging::staging_path(&pair.core_b.staging_dir, &fid(file_id))).unwrap();
-        let receive =
-            ReceiveTransfer::start(manifest, stored.kind, &stored.transfer_secret, &pair.core_b.staging_dir).unwrap();
-        pair.core_b.lock_transfers().unwrap().insert(fid(file_id), TransferHandle::Receive(receive));
+        std::fs::remove_file(staging::staging_path(
+            &pair.core_b.staging_dir,
+            &fid(file_id),
+        ))
+        .unwrap();
+        let receive = ReceiveTransfer::start(
+            manifest,
+            stored.kind,
+            &stored.transfer_secret,
+            &pair.core_b.staging_dir,
+        )
+        .unwrap();
+        pair.core_b
+            .lock_transfers()
+            .unwrap()
+            .insert(fid(file_id), TransferHandle::Receive(receive));
     }
 
     #[test]
@@ -1821,8 +2724,13 @@ mod tests {
         let pair = established_pair();
         let (dir_src, dir_dst) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let path = write_temp_file(&dir_src, "a.bin", &[5u8; 20_000]);
-        let started = pair.core_a.start_send_file(pair.device_id_b.clone(), path, false).unwrap();
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone()).unwrap();
+        let started = pair
+            .core_a
+            .start_send_file(pair.device_id_b.clone(), path, false)
+            .unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), started.sealed_metadata.clone())
+            .unwrap();
         expect_another_root(&pair, &started.file_id);
         drive(&pair, &started.file_id, 1);
         let dst = dir_dst.path().join("a.bin");
@@ -1834,32 +2742,69 @@ mod tests {
             dst.to_str().unwrap().to_owned(),
         );
         assert!(matches!(finished, Err(FfiError::FileCorrupted)));
-        assert_eq!(std::fs::metadata(&dst).unwrap().len(), 0, "nada decifrado vai ao destino");
+        assert_eq!(
+            std::fs::metadata(&dst).unwrap().len(),
+            0,
+            "nada decifrado vai ao destino"
+        );
         assert_receiver_clean(&pair, &started.file_id);
-        assert_eq!(received_message(&pair).delivery_state, DeliveryStateDto::Failed);
-        assert_eq!(take_notice_requests(&seen).len(), 1, "o primeiro aviso se perde");
+        assert_eq!(
+            received_message(&pair).delivery_state,
+            DeliveryStateDto::Failed
+        );
+        assert_eq!(
+            take_notice_requests(&seen).len(),
+            1,
+            "o primeiro aviso se perde"
+        );
         forget_notice_requests(&pair.core_b);
 
         pair.core_a.lock().unwrap();
         pair.core_a.unlock().unwrap();
         reconnect(&pair, true);
-        assert_eq!(pair.core_a.resume_transfers(pair.device_id_b.clone()).unwrap().len(), 1);
-        let chunk = pair.core_a.next_outgoing_wire_chunk(started.file_id.clone()).unwrap().unwrap();
+        assert_eq!(
+            pair.core_a
+                .resume_transfers(pair.device_id_b.clone())
+                .unwrap()
+                .len(),
+            1
+        );
+        let chunk = pair
+            .core_a
+            .next_outgoing_wire_chunk(started.file_id.clone())
+            .unwrap()
+            .unwrap();
         pair.core_b.ingest_incoming_wire_bytes(chunk).unwrap();
         let requests = take_notice_requests(&seen);
-        assert_eq!(requests.len(), 1, "o símbolo do envio retomado pede o aviso");
-        deliver_notice(&pair.core_b, &pair.core_a, pair.device_id_b.clone(), &requests[0]);
+        assert_eq!(
+            requests.len(),
+            1,
+            "o símbolo do envio retomado pede o aviso"
+        );
+        deliver_notice(
+            &pair.core_b,
+            &pair.core_a,
+            pair.device_id_b.clone(),
+            &requests[0],
+        );
 
         assert_sender_clean(&pair, &started.file_id);
-        assert_eq!(state_of(&pair, started.message_id), DeliveryStateDto::Rejected);
+        assert_eq!(
+            state_of(&pair, started.message_id),
+            DeliveryStateDto::Rejected
+        );
     }
 
     #[test]
     fn a_resent_offer_of_a_cancelled_receive_is_answered_not_offered_again() {
         let dir_src = tempfile::tempdir().unwrap();
         let (pair, started) = pair_with_pending_offer(&dir_src);
-        pair.core_b.accept_file_offer(started.file_id.clone()).unwrap();
-        pair.core_b.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .accept_file_offer(started.file_id.clone())
+            .unwrap();
+        pair.core_b
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         forget_notice_requests(&pair.core_b);
         let seen = watch_events(&pair.core_b);
         seen.lock().unwrap().clear();
@@ -1869,13 +2814,33 @@ mod tests {
             .seal_resumed_offer(pair.device_id_b.clone(), started.file_id.clone())
             .unwrap()
             .expect("a oferta ainda não teve resposta");
-        pair.core_b.decrypt_incoming(pair.device_id_a.clone(), offer).unwrap();
+        pair.core_b
+            .decrypt_incoming(pair.device_id_a.clone(), offer)
+            .unwrap();
 
-        assert!(pair.core_b.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_none());
-        assert!(pair.core_b.unconfirmed_file_offers(pair.device_id_a.clone()).unwrap().is_empty());
+        assert!(pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_none());
+        assert!(pair
+            .core_b
+            .unconfirmed_file_offers(pair.device_id_a.clone())
+            .unwrap()
+            .is_empty());
         let events = seen.lock().unwrap().clone();
-        assert_eq!(events.len(), 1, "nada de oferta nova, só o pedido de aviso: {events:?}");
-        deliver_notice(&pair.core_b, &pair.core_a, pair.device_id_b.clone(), &events[0]);
+        assert_eq!(
+            events.len(),
+            1,
+            "nada de oferta nova, só o pedido de aviso: {events:?}"
+        );
+        deliver_notice(
+            &pair.core_b,
+            &pair.core_a,
+            pair.device_id_b.clone(),
+            &events[0],
+        );
         assert_sender_clean(&pair, &started.file_id);
     }
 
@@ -1889,21 +2854,47 @@ mod tests {
 
         // O receptor mandando FILE_CANCEL ao emissor não encerra o envio.
         let mut sessions = pair.core_b.lock_sessions().unwrap();
-        let from_b = seal_notice(sessions.get_mut(&device_a).unwrap(), &fid(&started.file_id), EndNotice::Cancel)
-            .unwrap();
+        let from_b = seal_notice(
+            sessions.get_mut(&device_a).unwrap(),
+            &fid(&started.file_id),
+            EndNotice::Cancel,
+        )
+        .unwrap();
         drop(sessions);
-        pair.core_a.decrypt_incoming(pair.device_id_b.clone(), from_b).unwrap();
-        assert!(pair.core_a.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        pair.core_a
+            .decrypt_incoming(pair.device_id_b.clone(), from_b)
+            .unwrap();
+        assert!(pair
+            .core_a
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
 
         // Outro contato não encerra o recebimento.
-        pair.core_b.handle_incoming_file_cancel(other, &started.file_id).unwrap();
-        assert!(pair.core_b.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        pair.core_b
+            .handle_incoming_file_cancel(other, &started.file_id)
+            .unwrap();
+        assert!(pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
 
         // Corpo que não é exatamente um `file_id` é lixo.
         let mut long = started.file_id.clone();
         long.push(0);
-        assert!(pair.core_b.handle_incoming_file_cancel(device_a, &long).is_err());
-        assert!(pair.core_b.store.find_file_transfer(&fid(&started.file_id)).unwrap().is_some());
+        assert!(pair
+            .core_b
+            .handle_incoming_file_cancel(device_a, &long)
+            .is_err());
+        assert!(pair
+            .core_b
+            .store
+            .find_file_transfer(&fid(&started.file_id))
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -1912,7 +2903,9 @@ mod tests {
         let dir_src = tempfile::tempdir().unwrap();
         let (started, _) = start_two_block_send(&pair, &dir_src);
         let created = created_at(&pair.core_b, &started.file_id);
-        pair.core_b.cancel_transfer(started.file_id.clone()).unwrap();
+        pair.core_b
+            .cancel_transfer(started.file_id.clone())
+            .unwrap();
         forget_notice_requests(&pair.core_b);
         let file_id = fid(&started.file_id);
 
@@ -1921,11 +2914,20 @@ mod tests {
             .seal_end_notice(vec![0xEE; DEVICE_ID_LEN], started.file_id.clone())
             .unwrap()
             .is_none());
-        assert!(!pair.core_b.notice_peer_activity(&file_id, Some([0xEE; DEVICE_ID_LEN])));
+        assert!(!pair
+            .core_b
+            .notice_peer_activity(&file_id, Some([0xEE; DEVICE_ID_LEN])));
         assert!(pair.core_b.notice_peer_activity(&file_id, None));
 
-        pair.core_b.enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS).unwrap();
-        assert!(pair.core_b.store.find_transfer_tombstone(&file_id, created).unwrap().is_none());
+        pair.core_b
+            .enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS)
+            .unwrap();
+        assert!(pair
+            .core_b
+            .store
+            .find_transfer_tombstone(&file_id, created)
+            .unwrap()
+            .is_none());
         assert!(!pair.core_b.notice_peer_activity(&file_id, None));
     }
 
@@ -1937,8 +2939,13 @@ mod tests {
         let created = created_at(&pair.core_a, &started.file_id);
 
         for core in [&pair.core_a, &pair.core_b] {
-            core.enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS).unwrap();
-            assert!(core.store.find_transfer_tombstone(&fid(&started.file_id), created).unwrap().is_none());
+            core.enforce_transfer_deadlines_at(created + TRANSFER_RETENTION_SECS)
+                .unwrap();
+            assert!(core
+                .store
+                .find_transfer_tombstone(&fid(&started.file_id), created)
+                .unwrap()
+                .is_none());
         }
     }
 }

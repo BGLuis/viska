@@ -36,7 +36,9 @@ pub fn stage_outgoing_copy(
     };
     let root = merkle::merkle_root(&mut tee)?;
     if tee.failed {
-        return Err(Error::Malformed("falha gravando a cópia do arquivo a enviar"));
+        return Err(Error::Malformed(
+            "falha gravando a cópia do arquivo a enviar",
+        ));
     }
     let copied = tee.copied;
     tee.writer.finish()?;
@@ -124,17 +126,30 @@ mod tests {
         let outgoing = tempfile::tempdir().unwrap();
         let staging_dir = tempfile::tempdir().unwrap();
 
-        let (root, size) =
-            stage_outgoing_copy(Cursor::new(original.clone()), outgoing.path(), manifest.file_id, secret).unwrap();
+        let (root, size) = stage_outgoing_copy(
+            Cursor::new(original.clone()),
+            outgoing.path(),
+            manifest.file_id,
+            secret,
+        )
+        .unwrap();
         assert_eq!(root, manifest.merkle_root);
         assert_eq!(size, original.len() as u64);
         // A cópia não fica em claro no disco.
-        let on_disk = std::fs::read(staging::staging_path(outgoing.path(), &manifest.file_id)).unwrap();
+        let on_disk =
+            std::fs::read(staging::staging_path(outgoing.path(), &manifest.file_id)).unwrap();
         assert!(!on_disk.windows(64).any(|w| w == &original[1000..1064]));
 
         let copy = open_outgoing_copy(outgoing.path(), &manifest, secret).unwrap();
-        let receiver = ReceiveTransfer::start(manifest.clone(), TransferKind::File, secret, staging_dir.path()).unwrap();
-        let (destino, _) = finish_with_fresh_sender(&manifest, copy, secret, receiver, staging_dir.path());
+        let receiver = ReceiveTransfer::start(
+            manifest.clone(),
+            TransferKind::File,
+            secret,
+            staging_dir.path(),
+        )
+        .unwrap();
+        let (destino, _) =
+            finish_with_fresh_sender(&manifest, copy, secret, receiver, staging_dir.path());
         assert_eq!(destino, original);
     }
 
@@ -143,7 +158,13 @@ mod tests {
         let (manifest, original) = manifesto_de_teste(70_000, 1000, 100);
         let secret = b"segredo-de-transferencia-de-teste";
         let outgoing = tempfile::tempdir().unwrap();
-        stage_outgoing_copy(Cursor::new(original), outgoing.path(), manifest.file_id, secret).unwrap();
+        stage_outgoing_copy(
+            Cursor::new(original),
+            outgoing.path(),
+            manifest.file_id,
+            secret,
+        )
+        .unwrap();
         let mut reader = StagingReader::open(
             outgoing.path(),
             manifest.file_id,
@@ -161,7 +182,13 @@ mod tests {
         let outgoing = tempfile::tempdir().unwrap();
         let path = staging::staging_path(outgoing.path(), &manifest.file_id);
 
-        stage_outgoing_copy(Cursor::new(original.clone()), outgoing.path(), manifest.file_id, secret).unwrap();
+        stage_outgoing_copy(
+            Cursor::new(original.clone()),
+            outgoing.path(),
+            manifest.file_id,
+            secret,
+        )
+        .unwrap();
         let mut bytes = std::fs::read(&path).unwrap();
         bytes[70_000] ^= 1;
         std::fs::write(&path, &bytes).unwrap();
@@ -170,7 +197,13 @@ mod tests {
             Error::AeadFailure
         ));
 
-        stage_outgoing_copy(Cursor::new(original.clone()), outgoing.path(), manifest.file_id, secret).unwrap();
+        stage_outgoing_copy(
+            Cursor::new(original.clone()),
+            outgoing.path(),
+            manifest.file_id,
+            secret,
+        )
+        .unwrap();
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() - 10]).unwrap();
         assert!(matches!(
@@ -181,7 +214,13 @@ mod tests {
         // Mesmo tamanho, outro conteúdo: só a raiz pega.
         let mut other = original.clone();
         other[5] ^= 1;
-        stage_outgoing_copy(Cursor::new(other), outgoing.path(), manifest.file_id, secret).unwrap();
+        stage_outgoing_copy(
+            Cursor::new(other),
+            outgoing.path(),
+            manifest.file_id,
+            secret,
+        )
+        .unwrap();
         assert!(matches!(
             open_outgoing_copy(outgoing.path(), &manifest, secret).unwrap_err(),
             Error::MerkleMismatch

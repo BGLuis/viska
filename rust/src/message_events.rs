@@ -71,7 +71,11 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     fn change(id: i64, kind: MessageChangeKind) -> MessageChange {
-        MessageChange { contact_device_id: [7; 16], message_id: id, kind }
+        MessageChange {
+            contact_device_id: [7; 16],
+            message_id: id,
+            kind,
+        }
     }
 
     fn recording_sink() -> (MessageEventSink, Arc<Mutex<Vec<MessageEventDto>>>) {

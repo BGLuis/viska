@@ -377,10 +377,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&value, &mut bytes).unwrap();
 
-        assert!(matches!(
-            Manifest::decode(&bytes),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(Manifest::decode(&bytes), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -423,10 +420,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&value, &mut bytes).unwrap();
 
-        assert!(matches!(
-            Manifest::decode(&bytes),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(Manifest::decode(&bytes), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -445,10 +439,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&value, &mut bytes).unwrap();
 
-        assert!(matches!(
-            Manifest::decode(&bytes),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(Manifest::decode(&bytes), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -466,10 +457,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&value, &mut bytes).unwrap();
 
-        assert!(matches!(
-            Manifest::decode(&bytes),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(Manifest::decode(&bytes), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -487,10 +475,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&value, &mut bytes).unwrap();
 
-        assert!(matches!(
-            Manifest::decode(&bytes),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(Manifest::decode(&bytes), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -529,10 +514,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&value, &mut bytes).unwrap();
 
-        assert!(matches!(
-            Manifest::decode(&bytes),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(Manifest::decode(&bytes), Err(Error::Malformed(_))));
     }
 
     proptest! {

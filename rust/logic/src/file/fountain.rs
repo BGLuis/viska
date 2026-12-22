@@ -75,7 +75,11 @@ fn object_transmission_info(
     }
 
     Ok(ObjectTransmissionInformation::new(
-        block_len, symbol_size, 1, 1, 1,
+        block_len,
+        symbol_size,
+        1,
+        1,
+        1,
     ))
 }
 
@@ -280,7 +284,11 @@ mod tests {
         // Repara com símbolos de reparo suficientes para cobrir o descarte
         // (com folga: RaptorQ às vezes precisa de 1-2 símbolos extras).
         let faltantes = (k as usize).div_ceil(3) + 4;
-        for (i, symbol) in encoder.repair_symbols(0, faltantes as u32).into_iter().enumerate() {
+        for (i, symbol) in encoder
+            .repair_symbols(0, faltantes as u32)
+            .into_iter()
+            .enumerate()
+        {
             resultado = decoder.ingest_symbol(k + i as u32, symbol).unwrap();
             if resultado.is_some() {
                 break;
@@ -374,10 +382,7 @@ mod tests {
             BlockEncoder::new(0, &[1, 2, 3]),
             Err(Error::Malformed(_))
         ));
-        assert!(matches!(
-            BlockDecoder::new(0, 10),
-            Err(Error::Malformed(_))
-        ));
+        assert!(matches!(BlockDecoder::new(0, 10), Err(Error::Malformed(_))));
     }
 
     #[test]

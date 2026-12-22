@@ -137,8 +137,8 @@ pub fn left_split_len(total_len: u64) -> u64 {
     left_subtree_len(total_len)
 }
 
-pub use blake3::hazmat::{merge_subtrees_non_root, merge_subtrees_root};
 pub use blake3::hazmat::Mode as HazmatMode;
+pub use blake3::hazmat::{merge_subtrees_non_root, merge_subtrees_root};
 
 #[cfg(test)]
 mod tests {
@@ -250,7 +250,10 @@ mod tests {
         // resto (784 B) cabe, então a checagem estrutural passa, mas não é
         // `split_certo`.
         let split_errado = 9 * CHUNK_LEN;
-        assert_ne!(split_certo, split_errado, "teste precisa de dois splits distintos");
+        assert_ne!(
+            split_certo, split_errado,
+            "teste precisa de dois splits distintos"
+        );
         assert!(split_errado < data.len());
 
         let left_cv = block_chaining_value(0, &data[..split_errado]).unwrap();

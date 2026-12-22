@@ -395,4 +395,3 @@ pub struct DiscoveryBeaconsDto {
     /// anterior/atual/seguinte, direção do par.
     pub listen_preambles: Vec<Vec<u8>>,
 }
-

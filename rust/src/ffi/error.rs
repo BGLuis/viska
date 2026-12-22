@@ -124,7 +124,10 @@ mod tests {
 
     #[test]
     fn remaining_variants_map_to_expected_categories() {
-        assert_eq!(FfiError::from(Error::BadSignature), FfiError::QrBadSignature);
+        assert_eq!(
+            FfiError::from(Error::BadSignature),
+            FfiError::QrBadSignature
+        );
         assert_eq!(FfiError::from(Error::SelfPairing), FfiError::SelfPairing);
         assert_eq!(FfiError::from(Error::Store), FfiError::StoreFailure);
         assert_eq!(
@@ -144,7 +147,10 @@ mod tests {
             FfiError::FileCorrupted
         );
         assert_eq!(FfiError::from(Error::Locked), FfiError::Locked);
-        assert_eq!(FfiError::from(Error::SuiteRetired(1)), FfiError::SuiteRetired);
+        assert_eq!(
+            FfiError::from(Error::SuiteRetired(1)),
+            FfiError::SuiteRetired
+        );
 
         for err in [
             Error::AeadFailure,

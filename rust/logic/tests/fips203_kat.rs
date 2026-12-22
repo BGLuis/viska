@@ -104,8 +104,16 @@ fn nist_acvp_keygen_mlkem768_tc26() {
     seed[32..].copy_from_slice(&z);
 
     let keypair = mlkem768::generate_key_pair(seed);
-    assert_eq!(keypair.public_key().as_slice(), expected_ek.as_slice(), "ek gerada não confere com o vetor NIST");
-    assert_eq!(keypair.private_key().as_slice(), expected_dk.as_slice(), "dk gerada não confere com o vetor NIST");
+    assert_eq!(
+        keypair.public_key().as_slice(),
+        expected_ek.as_slice(),
+        "ek gerada não confere com o vetor NIST"
+    );
+    assert_eq!(
+        keypair.private_key().as_slice(),
+        expected_dk.as_slice(),
+        "dk gerada não confere com o vetor NIST"
+    );
 }
 
 /// Teste de Encapsulamento FIPS 203 (ACVP tcId: 26).
@@ -170,8 +178,9 @@ fn nist_acvp_encap_mlkem768_tc26() {
         "845CF2EC538141F1746009737600F697CC8D90C80C1E19F1AB2C08646C0E3958"
     )).expect("expected c");
 
-    let expected_k = hex::decode("79D74F6C6C2D916BEC47BD828FD9B67295A37F54927FAB1263C0D122F1C6F1ED")
-        .expect("expected k");
+    let expected_k =
+        hex::decode("79D74F6C6C2D916BEC47BD828FD9B67295A37F54927FAB1263C0D122F1C6F1ED")
+            .expect("expected k");
 
     let ek_array: [u8; 1184] = ek_bytes.try_into().expect("ek len 1184");
     let pk = MlKem768PublicKey::from(ek_array);
@@ -179,8 +188,16 @@ fn nist_acvp_encap_mlkem768_tc26() {
     let m_array: [u8; 32] = m.try_into().expect("m len 32");
 
     let (ct, ss) = mlkem768::encapsulate(&pk, m_array);
-    assert_eq!(ct.as_slice(), expected_c.as_slice(), "ciphertext gerado não confere com o vetor NIST");
-    assert_eq!(ss.as_slice(), expected_k.as_slice(), "shared secret gerado não confere com o vetor NIST");
+    assert_eq!(
+        ct.as_slice(),
+        expected_c.as_slice(),
+        "ciphertext gerado não confere com o vetor NIST"
+    );
+    assert_eq!(
+        ss.as_slice(),
+        expected_k.as_slice(),
+        "shared secret gerado não confere com o vetor NIST"
+    );
 }
 
 /// Teste de Decapsulamento e Rejeição Implícita FIPS 203.
@@ -207,5 +224,9 @@ fn nist_fips203_decapsulate_and_implicit_rejection() {
     let bad_ct = MlKem768Ciphertext::from(bad_ct_bytes);
 
     let rejected_ss = mlkem768::decapsulate(keypair.private_key(), &bad_ct);
-    assert_ne!(ss.as_slice(), rejected_ss.as_slice(), "rejeição implícita falhou em produzir segredo divergente");
+    assert_ne!(
+        ss.as_slice(),
+        rejected_ss.as_slice(),
+        "rejeição implícita falhou em produzir segredo divergente"
+    );
 }

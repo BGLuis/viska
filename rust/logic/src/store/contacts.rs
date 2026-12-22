@@ -84,21 +84,22 @@ pub fn update_keys(
         return Err(Error::UnsupportedVersion(new_suite));
     }
 
-    let count = conn.execute(
-        "UPDATE contacts SET
+    let count = conn
+        .execute(
+            "UPDATE contacts SET
             signing_pubkey = ?1,
             dh_pubkey = ?2,
             suite_id = ?3,
             is_verified = 0
          WHERE device_id = ?4",
-        rusqlite::params![
-            contact.signing.as_slice(),
-            contact.dh.as_bytes().as_slice(),
-            new_suite as i64,
-            contact.device_id.as_slice(),
-        ],
-    )
-    .map_err(|_| Error::Store)?;
+            rusqlite::params![
+                contact.signing.as_slice(),
+                contact.dh.as_bytes().as_slice(),
+                new_suite as i64,
+                contact.device_id.as_slice(),
+            ],
+        )
+        .map_err(|_| Error::Store)?;
 
     if count == 0 {
         return Err(Error::ContactNotFound);
@@ -111,11 +112,12 @@ pub fn update_nickname(
     device_id: &[u8; DEVICE_ID_LEN],
     nickname: &str,
 ) -> Result<()> {
-    let count = conn.execute(
-        "UPDATE contacts SET nickname = ?1 WHERE device_id = ?2",
-        rusqlite::params![nickname, device_id.as_slice()],
-    )
-    .map_err(|_| Error::Store)?;
+    let count = conn
+        .execute(
+            "UPDATE contacts SET nickname = ?1 WHERE device_id = ?2",
+            rusqlite::params![nickname, device_id.as_slice()],
+        )
+        .map_err(|_| Error::Store)?;
 
     if count == 0 {
         return Err(Error::ContactNotFound);
@@ -186,10 +188,7 @@ pub fn get_ephemeral_ttl(
 }
 
 /// Consulta a suite_id gravada para o contato.
-pub fn get_suite_id(
-    conn: &rusqlite::Connection,
-    device_id: &[u8; DEVICE_ID_LEN],
-) -> Result<u8> {
+pub fn get_suite_id(conn: &rusqlite::Connection, device_id: &[u8; DEVICE_ID_LEN]) -> Result<u8> {
     let suite_id: i64 = conn
         .query_row(
             "SELECT suite_id FROM contacts WHERE device_id = ?1",
@@ -222,7 +221,8 @@ pub fn update_suite_id(
 
 /// Remove todos os contatos (usado para restauração limpa de backup).
 pub fn clear(conn: &rusqlite::Connection) -> Result<()> {
-    conn.execute("DELETE FROM contacts", []).map_err(|_| Error::Store)?;
+    conn.execute("DELETE FROM contacts", [])
+        .map_err(|_| Error::Store)?;
     Ok(())
 }
 
@@ -232,14 +232,12 @@ pub fn set_verified(
     device_id: &[u8; DEVICE_ID_LEN],
     verified: bool,
 ) -> Result<()> {
-    let count = conn.execute(
-        "UPDATE contacts SET is_verified = ?1 WHERE device_id = ?2",
-        rusqlite::params![
-            if verified { 1 } else { 0 },
-            device_id.as_slice()
-        ],
-    )
-    .map_err(|_| Error::Store)?;
+    let count = conn
+        .execute(
+            "UPDATE contacts SET is_verified = ?1 WHERE device_id = ?2",
+            rusqlite::params![if verified { 1 } else { 0 }, device_id.as_slice()],
+        )
+        .map_err(|_| Error::Store)?;
 
     if count == 0 {
         return Err(Error::ContactNotFound);
@@ -288,7 +286,6 @@ pub fn get_verified_status(
     .map_err(|_| Error::Store)?
     .ok_or(Error::ContactNotFound)
 }
-
 
 fn row_to_contact(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredContact> {
     let device_id: Vec<u8> = row.get(0)?;
@@ -411,7 +408,8 @@ mod tests {
     }
 
     #[test]
-    fn repair_contact_from_suite_1_to_suite_2_preserves_messages_and_nickname_and_clears_verified() {
+    fn repair_contact_from_suite_1_to_suite_2_preserves_messages_and_nickname_and_clears_verified()
+    {
         let conn = setup_test_db();
         let id1 = LocalIdentity::generate().unwrap().public();
         insert(&conn, &id1, 1000, Some("Amigo Bob")).unwrap();
@@ -445,11 +443,13 @@ mod tests {
         assert_eq!(get_suite_id(&conn, &id1.device_id).unwrap(), 2);
 
         // Mensagens anteriores preservadas
-        let msg_count: i64 = conn.query_row(
-            "SELECT count(*) FROM messages WHERE contact_device_id = ?1",
-            rusqlite::params![id1.device_id.as_slice()],
-            |row| row.get(0),
-        ).unwrap();
+        let msg_count: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM messages WHERE contact_device_id = ?1",
+                rusqlite::params![id1.device_id.as_slice()],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(msg_count, 1);
     }
 

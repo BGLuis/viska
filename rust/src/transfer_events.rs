@@ -62,7 +62,11 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     fn event(file: u8, kind: TransferEventKind) -> TransferEventDto {
-        TransferEventDto { peer_device_id: vec![1; 16], file_id: vec![file; 16], kind }
+        TransferEventDto {
+            peer_device_id: vec![1; 16],
+            file_id: vec![file; 16],
+            kind,
+        }
     }
 
     fn recording_sink() -> (TransferEventSink, Arc<Mutex<Vec<TransferEventDto>>>) {
